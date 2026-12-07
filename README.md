@@ -136,6 +136,5 @@ Cite this software using [CITATION.cff](CITATION.cff), the publication repositor
 can be cited independently of its accompanying manuscript.
 
 MARTIAL and the reused HEERBench software are MIT licensed. MA-derived data and
-annotations are CC BY 4.0. The public US doctrine and the accompanying author-provided
-[HEERBench paper](docs/references/HEERBench_paper.pdf) retain their own attribution
+annotations are CC BY 4.0. The public US doctrine retains its own attribution
 and rights. See [NOTICE](NOTICE) and [sources](docs/SOURCES.md).
