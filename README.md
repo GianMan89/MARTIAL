@@ -34,15 +34,16 @@ explains extraction, key setup and the commands below.
 
 ```powershell
 # Run the small paid pilot, including reports and the skill-review packet.
-.\.venv\Scripts\python.exe -m martial run --study runs/pilot --config configs/pilot.yaml --concurrency 2
+.\.venv\Scripts\python.exe -m martial run --study runs/pilot_v2 --config configs/pilot.yaml --concurrency 4
 # Run the full study after checking the pilot.
 .\.venv\Scripts\python.exe -m martial run --study runs/ml4d --config configs/study.yaml --concurrency 4
 ```
 
 `run` initializes a new study, checks its configuration and credentials, constructs
 skills, optimizes them, selects checkpoints and evaluates the test set when enabled.
-It then generates the reports and an expert-review packet. The pilot keeps the
-test partition closed. Progress is printed during execution. Repeat `run --study
+It then generates the reports and an expert-review packet. The pilot checks all three models in one repetition on a small training/validation
+subset; its validation-only integration checks keep the test partition closed.
+Read `runs/pilot_v2/pilot_summary.json` before starting the main study. Progress is printed during execution. Repeat `run --study
 runs/ml4d` to resume using its saved inputs. Add `--dry-run` to prepare and inspect
 a study without model calls. Existing expert-review packets are preserved.
 
@@ -66,6 +67,8 @@ system or a full-manual condition.
 The optimizer chooses actions through an explicit tool interface. It may inspect
 training material, review feedback, write revisions, request evaluation and stop.
 The full study permits ten training evaluations per session, including the seed.
+At termination, the coordinator evaluates the latest written revision if it has
+not yet been evaluated and the existing evaluation budget permits it.
 Validation begins after all sessions finish. It selects among evaluated candidates;
 validation and test feedback do not return to the optimizer.
 
@@ -136,5 +139,5 @@ Cite this software using [CITATION.cff](CITATION.cff), the publication repositor
 can be cited independently of its accompanying manuscript.
 
 MARTIAL and the reused HEERBench software are MIT licensed. MA-derived data and
-annotations are CC BY 4.0. The public US doctrine retains its own attribution
+annotations are CC BY 4.0. The public US doctrine retain its own attribution
 and rights. See [NOTICE](NOTICE) and [sources](docs/SOURCES.md).

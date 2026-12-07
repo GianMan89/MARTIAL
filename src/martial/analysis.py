@@ -371,7 +371,7 @@ def _trajectories(study: Path, rows: list[dict], sessions: list[dict], usage: li
             aid = f"{sid}_{cid}"
             skill_path = directory / "candidates" / cid / "skill.md"
             skill = skill_path.read_text(encoding="utf-8") if skill_path.exists() else ""
-            turn = 0 if ordinal == 1 else turns.get(cid)
+            turn = 0 if ordinal == 1 else entry.get("evaluate_turn", turns.get(cid))
             train_rows = grouped.get(("train", aid, target), [])
             train_utility, _ = _utility(train_rows)
             if entry.get("status") == "complete" and train_utility is not None:

@@ -193,6 +193,11 @@ def _iterations(study: Path, sessions: dict[str, dict]) -> list[dict]:
                 available.add(result["candidate_id"])
             active = after
             row(event["turn"], name, before, active, "action", time=event.get("time_utc"))
+        terminal = state.get("terminal_evaluation")
+        if terminal:
+            available.add(terminal["candidate_id"])
+            row(state.get("turn", 0), "terminal_evaluation", active, active, "coordinator",
+                time=state.get("updated_utc"))
         if state.get("pending") is not None or state.get("revision", 0) != active:
             # A saved state can be ahead of the transcript after an interruption.
             available = {cid for cid, c in candidates.items() if c.get("status") == "complete"}

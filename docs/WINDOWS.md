@@ -12,7 +12,7 @@ Assuming the ZIP is in Downloads:
 # Create a research directory.
 New-Item -ItemType Directory -Force "$env:USERPROFILE\Research" | Out-Null
 # Extract the archive, which contains a MARTIAL subdirectory.
-Expand-Archive "$env:USERPROFILE\Downloads\MARTIAL_v0.3.0.zip" -DestinationPath "$env:USERPROFILE\Research"
+Expand-Archive "$env:USERPROFILE\Downloads\MARTIAL_v0.3.1.zip" -DestinationPath "$env:USERPROFILE\Research"
 # Enter the repository.
 Set-Location "$env:USERPROFILE\Research\MARTIAL"
 # Create an isolated environment; use -3.12 if that is your installed version.
@@ -58,35 +58,42 @@ copies and source-release ZIPs. The client also accepts `OPENROUTER_API_KEY` and
 `OPENAI_API_KEY` environment variables; a configured nonempty key file takes
 precedence. Do not put key values into YAML or command-line arguments.
 
-## 4. Run the small paid pilot
+## 4. Run the expanded paid pilot
 
-The pilot uses one DeepSeek generator/optimizer/target and the Luna judge, one
-repetition, and at most two training evaluations per session, including the seed.
-It selects one question per scenario and analytical category. **Test evaluation
-is disabled.** One command performs the complete permitted workflow:
+Use a **new study directory**. The preceding pilot has a different saved optimizer
+protocol and must remain unchanged. All three models act as generators, optimizers
+and pilot targets; DeepSeek is still the common training/validation target and
+Luna the sole judge. The pilot has one repetition, six optimization sessions,
+32 optimizer actions at most per session, and two full training evaluations at
+most per session, including the seed. It selects one question per scenario and
+analytical category (12 training and six validation questions).
+
+After selection, S0 and S5 and each target's matching S3/S4 skill are evaluated on
+the validation subset only (12 cells, 72 answers). These integration checks do
+not affect selection. The pilot never evaluates the final-test partition.
 
 ```powershell
-# Run the pilot and create its reports and expert-review packet; makes paid API calls.
-.\.venv\Scripts\python.exe -m martial run --study runs/pilot --config configs/pilot.yaml --concurrency 2
+# Run the revised pilot and generate reports; makes paid API calls.
+.\.venv\Scripts\python.exe -m martial run --study runs/pilot_v2 --config configs/pilot.yaml --concurrency 4
+# Inspect the readiness checks and results.
+Get-Content .\runs\pilot_v2\pilot_summary.json
+Invoke-Item .\runs\pilot_v2\reports
 ```
 
-To inspect configuration, credentials and estimated workload first:
+Use the same run command to resume an interruption. To inspect the saved
+configuration, credential presence and workload without model calls, append
+`--dry-run` to the first command, then rerun without it. Estimates are not
+spending caps or invoices. The maximum planned target-answer count is 288:
+144 training, 72 checkpoint validation, 72 pilot integration. Judging and
+optimizer calls are additional.
 
-```powershell
-# Prepare the pilot and display checks/estimates without model calls.
-.\.venv\Scripts\python.exe -m martial run --study runs/pilot_check --config configs/pilot.yaml --dry-run
-# Continue that same prepared pilot; makes paid API calls.
-.\.venv\Scripts\python.exe -m martial run --study runs/pilot_check --concurrency 2
-```
-
-These examples are alternatives; a second pilot is unnecessary if the first
-succeeds. A local check establishes key presence, not account authentication or
-remaining credit. Estimates are not spending caps or provider invoices.
-
-The default pilot exercises DeepSeek and Luna only. To check Qwen and Gemma as
-skill generators/optimizers, set `optimizers: [deepseek_v4_flash, qwen35_9b,
-gemma4_31b]` in `configs/pilot.yaml` **before** creating a new study. The shared
-training and validation target remains DeepSeek.
+Review the recorded action errors, every session's changed candidate evaluations,
+and scoring coverage before proceeding. `ready_for_full_study` is a conservative
+technical check, not a claim of empirical improvement or operational validity.
+A seed legitimately retained by validation does not fail the check; a session
+that never evaluated a changed candidate does. Live availability is not implied
+by the offline tests. Do not rerun an unchanged completed pilot merely to obtain
+better scores.
 
 ## 5. Run the full study
 

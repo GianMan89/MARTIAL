@@ -67,6 +67,10 @@ def _check_config(config: dict, models: dict, split: dict, dataset: Dataset) -> 
         raise ValueError("judge_attempt_scope must be total or invocation")
     if type(config.get("direct_doctrine_baseline", False)) is not bool:
         raise ValueError("direct_doctrine_baseline must be boolean")
+    if type(config.get("pilot_check_enabled", False)) is not bool:
+        raise ValueError("pilot_check_enabled must be boolean")
+    if config.get("optimizer_protocol", "legacy") not in {"legacy", "v2"}:
+        raise ValueError("Unknown optimizer_protocol")
     if type(config.get("bootstrap")) is not int or config["bootstrap"] < 0:
         raise ValueError("bootstrap must be a nonnegative integer")
     limit = config.get("max_questions_per_case_stage")
@@ -218,6 +222,8 @@ class Study:
         return meta
 
     def _skill(self, text: str) -> str:
+        if not isinstance(text, str):
+            raise ValueError("Skill text must be a string")
         text = text.strip()
         if text.startswith("```markdown\n") and text.endswith("```"):
             text = "\n".join(text.splitlines()[1:-1]).strip()
@@ -309,7 +315,7 @@ class Study:
         return evaluate_cell(
             self.path, self.dataset, self.client, artifact=artifact, skill_text=skill,
             target=target, judge=self.config["judge"], phase=phase,
-            questions=self.questions(phase), generator_system=self.prompt("generator_system.txt"),
+            questions=self.questions("validation" if phase == "pilot" else phase), generator_system=self.prompt("generator_system.txt"),
             judge_system=self.prompt("judge_system.txt"), mock=self.mock,
             concurrency=self.concurrency, retry_failed=self.retry_failed,
             judge_attempts=self.config["judge_attempts"],
@@ -346,16 +352,20 @@ class Study:
         self._save_state(state)
         return state
 
-    def _candidate(self, state: dict) -> dict:
+    def _candidate(self, state: dict, *, trigger: str = "agent") -> dict:
         """Evaluate each saved revision once; interrupted evaluation resumes it."""
         entry = next((c for c in state["candidates"] if c["revision"] == state["revision"]), None)
         if entry is None:
             if len(state["candidates"]) >= self.config["max_train_evaluations"]:
                 raise ValueError("Training evaluation budget exhausted; use finish")
             cid = f"c{len(state['candidates']):03d}"
-            entry = {"candidate_id": cid, "revision": state["revision"], "status": "pending"}
+            entry = {"candidate_id": cid, "revision": state["revision"], "status": "pending",
+                     "evaluate_turn": state["turn"], "evaluation_trigger": trigger}
             state["candidates"].append(entry)
             self._save_state(state)  # Save identity before issuing any paid calls.
+        if entry["status"] == "complete":
+            return {"candidate_id": entry["candidate_id"], "evaluations_used": len(state["candidates"]),
+                    "evaluations_allowed": self.config["max_train_evaluations"], **entry["summary"]}
         directory = self._session_path(state["session_id"])
         skill = (directory / f"revisions/r{entry['revision']:03d}.md").read_text(encoding="utf-8")
         cid = entry["candidate_id"]
@@ -460,8 +470,6 @@ class Study:
                 raise ValueError("Page is outside the fixed authorized doctrine excerpt")
             return {"pdf_page": page["pdf_page"], "printed_page": page["printed_page"], **slice_text(page["text"])}
         if name == "finish":
-            state["status"] = "complete"
-            state["stop_reason"] = "agent_finish"
             return {"finished": True, "summary": str(args.get("summary", ""))}
         raise ValueError(f"Unknown action: {name}")
 
@@ -500,6 +508,8 @@ class Study:
         for optimizer, repetition, condition in schedule:
             sid = artifact_id(condition, optimizer, repetition)
             state_path = self._session_path(sid) / "state.json"
+            if self.config.get("optimizer_protocol") != "v2" and (not state_path.exists() or read_json(state_path)["status"] != "complete"):
+                raise ValueError("This unfinished study uses an earlier optimizer protocol; use its original release or a new study.")
             state = read_json(state_path) if state_path.exists() else self._new_session(optimizer, repetition, condition)
             if state["status"] == "complete":
                 completed.append(sid)
@@ -507,30 +517,28 @@ class Study:
             message(f"Optimizing {sid}: action {state['turn']}/{self.config['max_optimizer_turns']}, "
                     f"{len(state['candidates'])}/{self.config['max_train_evaluations']} candidate evaluations")
             transcript = self._session_path(sid) / "transcript.jsonl"
-            logged_turns = {json.loads(line)["turn"] for line in transcript.read_text(encoding="utf-8").splitlines() if line.strip()} if transcript.exists() else set()
+            logged_turns = {event["turn"]: event for line in transcript.read_text(encoding="utf-8").splitlines() if line.strip() for event in [json.loads(line)]} if transcript.exists() else {}
             if not state.get("initial_feedback_added"):
                 if state["candidates"] and state["candidates"][0]["status"] == "complete":
                     candidate = state["candidates"][0]
                     baseline = {"candidate_id": candidate["candidate_id"], "evaluations_used": 1,
                                 "evaluations_allowed": self.config["max_train_evaluations"], **candidate["summary"]}
                 else:
-                    baseline = self._candidate(state)
+                    baseline = self._candidate(state, trigger="seed")
                 already_present = any(m["role"] == "user" and m["content"].startswith('{"initial_training_result":') for m in state["messages"])
                 if not already_present:
-                    state["messages"].append({"role": "user", "content": json.dumps({"initial_training_result": baseline})})
+                    state["messages"].append({"role": "user", "content": json.dumps({"initial_training_result": baseline, "budget": self._budget(state)})})
                 state["initial_feedback_added"] = True
                 self._save_state(state)
             while state["status"] == "running":
-                # Pending actions are persisted before execution. Replaying one
-                # resumes the same candidate/revision, rather than resampling it.
                 if state.get("pending") is None:
-                    if state["turn"] >= self.config["max_optimizer_turns"]:
-                        state.update(status="complete", stop_reason="action_budget")
-                        self._save_state(state)
-                        break
-                    if len(state["candidates"]) >= self.config["max_train_evaluations"]:
-                        state.update(status="complete", stop_reason="evaluation_budget")
-                        self._save_state(state)
+                    if not state.get("stop_reason"):
+                        if state["turn"] >= self.config["max_optimizer_turns"]:
+                            state["stop_reason"] = "action_budget"
+                        elif len(state["candidates"]) >= self.config["max_train_evaluations"]:
+                            state["stop_reason"] = "evaluation_budget"
+                    if state.get("stop_reason"):
+                        self._finish_session(state)
                         break
                     messages = self._trim_history(state["messages"])
                     response = self._complete(optimizer, messages, "optimizer",
@@ -542,16 +550,23 @@ class Study:
                                         "revision_before": state["revision"]}
                     self._save_state(state)
                 pending = state["pending"]
-                try:
-                    action = json_object(pending["response"])
-                    result = self.act(state, action)
-                except (ValueError, KeyError, TypeError) as exc:
-                    action = None
-                    result = {"tool_error": str(exc), "instruction": "Choose a valid action and arguments."}
-                message(f"{sid} | action {state['turn']}: {(action or {}).get('action', 'invalid action')} | "
-                        f"revision r{state['revision']:03d} | {len(state['candidates'])} evaluated/planned candidates")
-                if state["turn"] not in logged_turns:
-                    append_jsonl(transcript, {
+                # If interruption occurred after a transcript append, its result
+                # is authoritative; avoid replaying an already logged action.
+                prior = logged_turns.get(state["turn"])
+                if prior is not None:
+                    action, result = prior["action"], prior["result"]
+                    state["revision"] = prior["revision_after"]
+                else:
+                    try:
+                        if pending["completion"].get("finish_reason") in {"length", "max_tokens", "max_output_tokens"}:
+                            raise ValueError("Truncated optimizer response")
+                        action = json_object(pending["response"])
+                        result = self.act(state, action)
+                    except (ValueError, KeyError, TypeError, AttributeError) as exc:
+                        action = None
+                        result = {"tool_error": str(exc), "instruction": "Choose a valid action and arguments."}
+                    result["budget"] = self._budget(state)
+                    event = {
                         "time_utc": now(), "turn": state["turn"], "action": action,
                         "raw_response": pending["response"], "completion": pending["completion"],
                         "result": result, "mock": self.mock,
@@ -559,13 +574,47 @@ class Study:
                         "revision_after": state["revision"],
                         "active_skill_file": f"sessions/{sid}/revisions/r{state['revision']:03d}.md",
                         "evaluated_candidate_ids": [c["candidate_id"] for c in state["candidates"]
-                                                    if c["status"] == "complete"]})
-                    logged_turns.add(state["turn"])
+                                                    if c["status"] == "complete"]}
+                    append_jsonl(transcript, event)
+                    logged_turns[state["turn"]] = event
+                message(f"{sid} | action {state['turn']}: {(action or {}).get('action', 'invalid action')} | "
+                        f"revision r{state['revision']:03d} | {len(state['candidates'])} evaluated/planned candidates")
                 state["messages"].append({"role": "user", "content": json.dumps(result, ensure_ascii=False)})
                 state["pending"] = None
+                if result.get("finished"):
+                    state["stop_reason"] = "agent_finish"
                 self._save_state(state)
             completed.append(sid)
         return {"completed_sessions": completed, "mock": self.mock}
+
+    def _budget(self, state: dict) -> dict:
+        current = next((c for c in state["candidates"] if c["revision"] == state["revision"]), None)
+        return {"actions_remaining": max(0, self.config["max_optimizer_turns"] - state["turn"]),
+                "training_evaluations_remaining": max(0, self.config["max_train_evaluations"] - len(state["candidates"])),
+                "active_revision_evaluated": bool(current and current["status"] == "complete")}
+
+    def _finish_session(self, state: dict) -> None:
+        """Evaluate an outstanding last revision within the original evaluation cap.
+
+        No extra optimizer call; no validation feedback. The same candidate is
+        resumed if the coordinator is interrupted during this evaluation.
+        """
+        current = next((c for c in state["candidates"] if c["revision"] == state["revision"]), None)
+        if (current and current["status"] == "pending") or (
+                current is None and len(state["candidates"]) < self.config["max_train_evaluations"]):
+            message(f"{state['session_id']} | evaluating final outstanding revision within budget")
+            state["terminal_evaluation"] = self._candidate(state, trigger="terminal_revision")
+        current = next((c for c in state["candidates"] if c["revision"] == state["revision"]), None)
+        if current and current.get("evaluation_trigger") == "terminal_revision" and current["status"] == "complete":
+            state["terminal_evaluation"] = {"candidate_id": current["candidate_id"], **current["summary"]}
+        seed_text = (self._session_path(state["session_id"]) / "revisions/r000.md").read_text(encoding="utf-8")
+        revised = [c for c in state["candidates"] if c["status"] == "complete" and c["revision"] != 0 and
+                   (self._session_path(state["session_id"]) / f"revisions/r{c['revision']:03d}.md").read_text(encoding="utf-8") != seed_text]
+        state["distinct_revised_evaluations"] = len(revised)
+        state["optimization_outcome"] = "revised_candidate_evaluated" if revised else "seed_only"
+        state["status"] = "complete"
+        self._save_state(state)
+        message(f"{state['session_id']} | {state['stop_reason']} | {state['optimization_outcome']}")
 
     def _required_sessions(self) -> list[str]:
         return [artifact_id(c, o, r) for o, r in self._combinations() for c in ("S3", "S4")]
@@ -675,6 +724,53 @@ class Study:
             completed.add((aid, target))
         return {"test_cells": len(completed), "mock": self.mock}
 
+    def _pilot_schedule(self) -> list[tuple[str, str]]:
+        if self.config.get("test_enabled") or not self.config.get("pilot_check_enabled"):
+            return []
+        return [(artifact_id(condition, optimizer, repetition), target)
+                for repetition in range(1, self.config["repetitions"] + 1)
+                for target in self.config["targets"]
+                for condition, optimizer in ([(c, None) for c in self.shared_conditions()] +
+                    ([("S3", target), ("S4", target)] if target in self.config["optimizers"] else []))]
+
+    def pilot_check(self) -> dict:
+        """Paid integration check on validation tasks only, never test questions."""
+        schedule = self._pilot_schedule()
+        if not schedule:
+            raise ValueError("Pilot checks require pilot_check_enabled and test_enabled=false")
+        if any(not (self._artifact_path(aid) / "artifact.json").exists() for aid in self.final_artifacts()):
+            raise ValueError("Select all planned skills before running the pilot checks")
+        cells = []
+        for index, (aid, target) in enumerate(schedule, 1):
+            artifact, skill = self.artifact(aid)
+            message(f"Pilot validation-only check {index}/{len(schedule)}: {aid} on {target}")
+            summary = self._evaluate(artifact, skill, "pilot", target)
+            cells.append(summary)
+        sessions = []
+        for sid in self._required_sessions():
+            state = read_json(self._session_path(sid) / "state.json")
+            events = [json.loads(line) for line in (self._session_path(sid) / "transcript.jsonl").read_text(encoding="utf-8").splitlines() if line.strip()]
+            selection = read_json(self.path / "selections" / f"{sid}.json")
+            sessions.append({"session_id": sid, "stop_reason": state.get("stop_reason"),
+                             "actions": state["turn"], "invalid_actions": sum(bool(e["result"].get("tool_error")) for e in events),
+                             "evaluated_candidates": len([c for c in state["candidates"] if c["status"] == "complete"]),
+                             "distinct_revised_evaluations": state.get("distinct_revised_evaluations", 0),
+                             "selected_candidate": selection["chosen_candidate_id"],
+                             "validation_candidates": len(selection["candidates"]),
+                             "training_coverage": [c.get("summary", {}).get("coverage") for c in state["candidates"]],
+                             "validation_coverage": [c.get("summary", {}).get("coverage") for c in selection["candidates"]]})
+        # A seed retained by validation is legitimate; not evaluating any changed
+        # candidate is instead a failed integration check for this pilot.
+        checks = {"all_sessions_evaluated_revision": all(s["distinct_revised_evaluations"] > 0 for s in sessions),
+                  "all_pilot_cells_scored": all(c["n_scored"] == c["n_planned"] for c in cells),
+                  "all_training_and_validation_scored": all(v == 1 for s in sessions for v in s["training_coverage"] + s["validation_coverage"]),
+                  "no_test_calls": not (self.path / "evaluations/test").exists()}
+        result = {"mock": self.mock, "purpose": "integration only; not test evidence", "sessions": sessions,
+                  "cells": cells, "checks": checks, "ready_for_full_study": not self.mock and all(checks.values())}
+        write_json(self.path / "pilot_summary.json", result)
+        message(f"Pilot checks: {'PASS' if result['ready_for_full_study'] else 'REVIEW REQUIRED'} (see pilot_summary.json)")
+        return result
+
     def preflight(self) -> dict:
         """Offline checks only; no account access or endpoint availability claim."""
         _check_config(self.config, self.models, self.split, self.dataset)
@@ -747,7 +843,10 @@ class Study:
         cells = (len(self.shared_conditions()) + 4 * n_opt) * reps * n_target if cfg.get("test_enabled") else 0
         direct_answers = reps * n_target * test if cfg.get("test_enabled") and "S5" in self.shared_conditions() else 0
         test_answers = cells * test
-        total = train_answers + validation_answers + test_answers
+        pilot_schedule = self._pilot_schedule()
+        pilot_answers = len(pilot_schedule) * validation
+        pilot_direct_answers = sum(aid.startswith("S5_") for aid, _ in pilot_schedule) * validation
+        total = train_answers + validation_answers + test_answers + pilot_answers
         # A reproducible sensitivity scenario, not a prediction from tokenization.
         # Long scenario packets dominate judge/target context. Printed assumptions
         # can be replaced with measured pilot usage before committing the budget.
@@ -768,6 +867,8 @@ class Study:
             # S5 supplies the unabridged fixed excerpt on every test question.
             test_cost += sum((direct_answers / n_target) * doctrine_input * float(p["input"]) / 1e6
                              for p in target_rate.values())
+            test_cost += sum(validation * ((input_tokens + (doctrine_input if aid.startswith("S5_") else 0)) * float(target_rate[target]["input"]) + target_output * float(target_rate[target]["output"])) / 1e6
+                             for aid, target in pilot_schedule)
             judge_cost = total * ((input_tokens + target_output + 4000) * float(judge_rate["input"]) + judge_output * float(judge_rate["output"])) / 1e6
             optimizer_cost = sum(2 * reps * (cfg["max_optimizer_turns"] + 1) *
                                  (30000 * float(rates(o)["input"]) + optimizer_output * float(rates(o)["output"])) / 1e6
@@ -784,6 +885,8 @@ class Study:
                 "max_train_answers": train_answers, "max_validation_answers": validation_answers,
                 "nominal_test_cells": cells, "max_test_answers": test_answers,
                 "direct_doctrine_test_answers": direct_answers,
+                "pilot_cells": len(pilot_schedule), "max_pilot_answers": pilot_answers,
+                "direct_doctrine_pilot_answers": pilot_direct_answers,
                 "max_target_answers": total, "judgements_at_one_attempt_each": total,
                 "judge_completion_attempts_at_configured_limit": total * cfg["judge_attempts"],
                 "illustrative_cost_scenarios": scenarios,
@@ -800,7 +903,8 @@ def demo(output: str | Path) -> dict:
     output = Path(output).resolve()
     if not (output / "config.yaml").exists():
         initialize(output, PROJECT_ROOT / "configs/pilot.yaml", overrides={
-            "name": "MOCK_offline_demo", "mock": True, "test_enabled": True,
+            "name": "MOCK_offline_demo", "mock": True, "test_enabled": True, "pilot_check_enabled": False,
+            "optimizers": ["deepseek_v4_flash"],
             "targets": ["deepseek_v4_flash", "qwen35_9b", "gemma4_31b"]})
     study = Study(output)
     if not study.mock:

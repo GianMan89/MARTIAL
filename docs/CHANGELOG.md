@@ -1,5 +1,21 @@
 # Changes and compatibility
 
+## MARTIAL 0.3.1 — 7 December 2026
+
+- Fix optimizer action-envelope parsing for prose/fenced JSON; reject ambiguous
+  or malformed envelopes and retain raw model responses.
+- Supply remaining budgets with training observations. Evaluate an outstanding
+  final revision at termination within the original evaluation budget; record
+  seed-only sessions and terminal candidate provenance.
+- Expand the integration pilot to all three configured models, including the
+  S0/S5 and matched-skill validation-only checks and readiness summary. No test
+  partition access is permitted in the pilot.
+- Keep the main split, model profiles, judging protocol, conditions, repetitions,
+  evaluation and action caps, and scoring definitions unchanged.
+- Start new studies for the revised optimizer protocol; prior completed studies
+  remain reportable. An unfinished old optimizer session requires its original
+  release rather than silently changing its method.
+
 ## MARTIAL 0.3.0 — 7 December 2026
 
 - Directly reuses the dataset, source assembly, E1 prompts and pointwise judge

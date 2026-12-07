@@ -5,12 +5,12 @@ exercise implementation behaviour; they do not establish model performance,
 expert agreement or live account access. No paid inference or new human ratings
 are required to prepare the release.
 
-For version 0.3.0, **88 offline tests passed** on Python 3.12/Linux. The six-condition
-mock workflow produced 18 test cells and 216 planned answer records; all mock
-judgements remained explicitly unscorable. The combined `run` command resumed
-that workflow and produced the complete reports and expert-review packet. An
-existing version 0.2.0 study was also reported and exported without changing any
-of its 388 existing files.
+For version 0.3.1, **91 offline tests passed** on Python 3.13/Linux. These
+include the three-model validation-only mock pilot and its resume, tolerant
+action-envelope parsing, terminal-revision evaluation and seed-only outcomes.
+The tests use synthetic responses; they cannot establish live route availability
+or actual model improvement. The original pilot's recorded parsing and terminal
+revision failures motivated the changes.
 
 ## Reproduce the checks
 
@@ -45,7 +45,7 @@ can be checked with explicitly labelled synthetic score fixtures.
 
 ## Environment and interfaces
 
-Local verification uses Python 3.12/Linux. Direct dependency versions are listed
+Local verification for this release uses Python 3.13/Linux. Direct dependency versions are listed
 in `requirements-tested.txt`, and each initialized study records its installed
 versions. The provided GitHub Actions matrix covers Windows/Linux and Python
 3.11/3.12; native Windows and hosted jobs are not claimed as already executed.
@@ -60,10 +60,11 @@ without rewriting their input snapshots or importing new conditions.
 
 ## What a paid pilot checks
 
-The default pilot exercises DeepSeek and the Luna judge. It can reveal account,
-quota, request-format and response-budget problems that mock tests cannot.
-Qwen and Gemma require an expanded pilot or subsequent execution to check their
-live routes. Provider availability and pricing can change after configuration
+The default pilot exercises all three configured models and the Luna judge.
+It can reveal account, quota, request-format and response-budget problems
+that mock tests cannot. The validation-only integration checks cover the S0/S5
+and matched-skill contexts. Inspect `pilot_summary.json` before starting the
+main experiment. Provider availability and pricing can change after configuration
 was recorded.
 
 The saved state supports resumption but cannot ensure exactly-once billing when

@@ -14,7 +14,7 @@ from unittest.mock import patch
 
 from martial.data import PROJECT_ROOT
 from martial.experiment import Study, artifact_id, initialize
-from martial.util import read_json, write_json
+from martial.util import json_object, read_json, write_json
 
 
 OPTIMIZER = "deepseek_v4_flash"
@@ -53,6 +53,42 @@ class ExperimentTests(unittest.TestCase):
     def state(self, condition="S3"):
         sid = artifact_id(condition, OPTIMIZER, 1)
         return read_json(self.path / "sessions" / sid / "state.json")
+
+    def test_action_parser_accepts_prose_and_fences_but_not_ambiguity(self):
+        action = {"action": "write_skill", "args": {"text": 'A {literal} and "quote"'}}
+        self.assertEqual(json_object("Explanation first.\n```json\n" + json.dumps(action) + "\n```\nDone."), action)
+        for text in (json.dumps(action) + json.dumps(action),
+                     '{"action":"finish","action":"evaluate","args":{}}',
+                     '{"action":"write_skill","args":{"text":"unterminated',
+                     '{"action":"finish","args":[]}',
+                     '{"wrapper":{"action":"finish","args":{}}}'):
+            with self.subTest(text=text), self.assertRaises(ValueError):
+                json_object(text)
+
+    def test_last_turn_revision_is_evaluated_and_survives_resume(self):
+        self.study.config["max_optimizer_turns"] = 1
+        self.study.seed()
+        action = {"action": "write_skill", "args": {"text": "MOCK revised text."}}
+        with patch.object(self.study, "_mock_action", return_value=action):
+            self.study.optimize(conditions=["S3"])
+        state = self.state()
+        self.assertEqual(state["status"], "complete")
+        self.assertEqual(state["turn"], 1)
+        self.assertEqual(state["stop_reason"], "action_budget")
+        self.assertEqual(state["distinct_revised_evaluations"], 1)
+        self.assertEqual(len(state["candidates"]), 2)
+        self.assertEqual(state["candidates"][1]["evaluation_trigger"], "terminal_revision")
+        self.assertEqual(state["terminal_evaluation"]["candidate_id"], "c001")
+        with patch.object(self.study, "_complete", side_effect=AssertionError("No new calls")):
+            self.study.optimize(conditions=["S3"])
+        self.assertEqual(state, self.state())
+
+    def test_finish_without_revision_is_not_an_optimization_success(self):
+        self.study.seed()
+        with patch.object(self.study, "_mock_action", return_value={"action": "finish", "args": {}}):
+            self.study.optimize(conditions=["S3"])
+        self.assertEqual(self.state()["optimization_outcome"], "seed_only")
+        self.assertEqual(len(self.state()["candidates"]), 1)
 
     def test_init_preserves_inputs_and_refuses_overwrite(self):
         before = (self.path / "config.yaml").read_bytes()

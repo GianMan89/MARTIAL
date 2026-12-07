@@ -9,6 +9,7 @@ targets: [deepseek_v4_flash, qwen35_9b, gemma4_31b]
 training_target: deepseek_v4_flash
 judge: gpt6_luna_judge
 repetitions: 3
+optimizer_protocol: v2
 max_train_evaluations: 10  # Includes the exact S1/S2 starting skill.
 max_optimizer_turns: 60
 max_skill_words: 1200

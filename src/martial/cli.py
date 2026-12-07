@@ -47,6 +47,7 @@ def parser() -> argparse.ArgumentParser:
         "optimize": "Run training-only agentic S3/S4 optimization (paid API calls)",
         "select": "Select frozen skills using validation, after optimization ends (paid API calls)",
         "evaluate": "Evaluate every frozen artifact on test scenarios (paid API calls)",
+        "pilot-check": "Run validation-only integration checks (paid API calls)",
         "report": "Create all performance, trajectory, transfer, interaction and skill reports (offline)",
         "analyze": "Create the additional scientific analyses and skill evolution tables (offline)",
         "expert-review": "Export complete skill versions and blank expert assessment forms (offline)",
@@ -56,10 +57,10 @@ def parser() -> argparse.ArgumentParser:
     for name, description in descriptions.items():
         command = sub.add_parser(name, help=description, description=description)
         command.add_argument("--study", required=True, type=Path)
-        if name in ("preflight", "seed", "optimize", "select", "evaluate"):
+        if name in ("preflight", "seed", "optimize", "select", "evaluate", "pilot-check"):
             command.add_argument("--key-root", type=Path,
                                  help="Resolve relative credential files here; useful for a moved study")
-        if name in ("optimize", "select", "evaluate"):
+        if name in ("optimize", "select", "evaluate", "pilot-check"):
             command.add_argument("--concurrency", type=int, help="Override simultaneous question requests, not the scientific protocol")
             command.add_argument("--retry-failed", action="store_true", help="Retry previously failed work; keep successful answers and valid unscorable judgements")
         if name in ("seed", "optimize"):
@@ -97,12 +98,14 @@ def run_study(study: Study, *, dry_run: bool = False) -> dict:
     message(f"MARTIAL study: {study.path} | {'MOCK' if study.mock else 'paid API execution'}"
             f" | concurrency {study.concurrency}")
     message(f"Planned ceilings: {estimate['max_train_answers']} training, "
-            f"{estimate['max_validation_answers']} validation and {estimate['max_test_answers']} test answers"
+            f"{estimate['max_validation_answers']} validation, {estimate['max_pilot_answers']} pilot and {estimate['max_test_answers']} test answers"
             " (before early stopping or reuse).")
     steps = []
     phases = [("seed", study.seed), ("optimize", study.optimize), ("select", study.select)]
     if study.config.get("test_enabled"):
         phases.append(("evaluate", study.evaluate))
+    elif study.config.get("pilot_check_enabled"):
+        phases.append(("pilot-check", study.pilot_check))
     with redirect_stdout(sys.stderr):
         for number, (name, operation) in enumerate(phases, 1):
             message(f"Phase {number}/{len(phases)}: {name}")
@@ -181,7 +184,7 @@ def main(argv=None) -> None:
             elif args.command == "optimize":
                 result = study.optimize(args.optimizers, args.repetitions, args.conditions)
             else:
-                result = getattr(study, args.command)()
+                result = getattr(study, args.command.replace("-", "_"))()
         print(json.dumps(result, ensure_ascii=False, indent=2, default=str, allow_nan=False))
     except KeyboardInterrupt:
         print("\nStopped. Completed questions and saved agent state remain on disk. Rerun the same command to resume.", file=sys.stderr)

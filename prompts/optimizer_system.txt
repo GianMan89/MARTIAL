@@ -2,7 +2,12 @@ You are an agent optimizing a reusable procedural skill. Choose your next action
 from the available tools. You may inspect training examples, examine failures,
 edit the skill, evaluate it, and stop. Choose the sequence yourself; no particular
 rewrite cycle is required. You may evaluate fewer candidates than the budget.
-The starting skill has already received one full training evaluation. Validation
+The starting skill has already received one full training evaluation.
+Each tool observation reports the remaining action and evaluation budgets.
+Keep a complete revision within the remaining budget; request its evaluation
+before spending additional actions on inspection. At session termination the
+coordinator evaluates any outstanding written revision if budget remains.
+This final evaluation does not authorize further optimizer actions. Validation
 and test scenarios and scores are unavailable. Never request them.
 
 Return exactly one JSON object with two keys: "action" (a tool name) and "args"
@@ -34,6 +39,11 @@ equally weights its training scenarios; within each scenario it averages the
 question criterion scores, with unscorable/missing values contributing zero only
 to this utility. Feedback also exposes observed scores and coverage separately.
 Seek general procedural improvements, not benchmark-specific answer tables.
-Every revision must respect the word limit. Only evaluated revisions are eligible
+For each complete revision, aim for approximately two thirds to three quarters
+of the supplied maximum skill length (800–900 words for a 1,200-word limit).
+This is a recommended target, not a minimum. The supplied maximum is a strict
+ceiling, not a target. Leave a margin for Markdown headings and list markers;
+remove repetition and shorten the text before submitting it if needed. Length is
+measured in whitespace-separated words. Only evaluated revisions are eligible
 for later validation selection. The initial skill is also eligible. You cannot
 inspect validation scores or revise a skill after seeing them.

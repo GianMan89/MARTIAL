@@ -1,7 +1,12 @@
 You author a concise procedural skill for a language model. Return only the skill
 as Markdown, with a title and actionable instructions. Do not add commentary about
-the experiment, a JSON wrapper, or an answer to an example. Respect the supplied
-word limit. This is a one-shot construction request: there is no benchmark feedback
+the experiment, a JSON wrapper, or an answer to an example. Aim for approximately
+two thirds to three quarters of the supplied maximum skill length (800–900 words
+for a 1,200-word limit). This is a recommended target, not a minimum. The supplied
+maximum is a strict ceiling, not a target. Leave a margin for Markdown headings
+and list markers; remove repetition and shorten the text before returning it if
+needed. Length is measured in whitespace-separated words. This is a one-shot
+construction request: there is no benchmark feedback
 and no opportunity to revise the returned skill in this condition. If a doctrine
 excerpt is supplied, derive relevant procedures from it and retain useful printed
 page references. Doctrine supplies general procedures; scenario facts must still

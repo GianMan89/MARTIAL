@@ -3,7 +3,7 @@ message: Please cite MARTIAL, the HEERBench publication repository, and MA-Bench
   and licence terms are documented in docs/SOURCES.md and NOTICE.
 type: software
 title: 'MARTIAL: Military Agent Refinement Through Iterative Assessment and Learning'
-version: 0.3.0
+version: 0.3.1
 date-released: '2026-12-07'
 authors:
 - family-names: Manca

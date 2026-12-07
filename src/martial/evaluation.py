@@ -133,8 +133,8 @@ def evaluate_cell(study_dir: Path, dataset: Dataset, client: LLMClient, *,
     A provider failure stops new dispatch and drains already-running requests.
     An EvaluationError exposes ``.summary`` and instructions for retrying failures.
     """
-    if phase not in {"train", "validation", "test"}:
-        raise ValueError("phase must be train, validation, or test")
+    if phase not in {"train", "validation", "test", "pilot"}:
+        raise ValueError("phase must be train, validation, test, or pilot")
     if concurrency < 1 or not 1 <= judge_attempts <= 3:
         raise ValueError("concurrency must be positive and judge_attempts must be 1–3")
     if judge_attempt_scope not in {"total", "invocation"}:

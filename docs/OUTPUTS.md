@@ -14,6 +14,7 @@ records. Reports can be regenerated offline.
 | `inputs/data/` | HEERBench C1–C10 task, source and reference snapshot |
 | `inputs/prompts/` | Generator, judge, task and optimizer prompt snapshots |
 | `inputs/doctrine/pages.json` | Fixed JP 5-0 excerpt used by S2/S4/S5 |
+| `pilot_summary.json` | Integration-only session outcomes, candidate counts, route checks and readiness flags |
 | `test_plan.json` | Planned final-test cells and questions, written before the first test call |
 
 The target receives scenario data, its current question and the condition's added
@@ -44,11 +45,15 @@ Every revision is retained, but only evaluated candidates enter validation.
 Candidate zero is the exact paired one-shot seed and counts against the evaluation
 budget. Selection starts after every planned optimization session finishes.
 A stored one-shot result is reused on resume rather than silently regenerated.
+The session state records `optimization_outcome`, `distinct_revised_evaluations`
+and, where applicable, the coordinator's `terminal_evaluation`. Candidate metadata
+records the trigger and turn. A terminal evaluation is a separate coordinator
+event, not an extra optimizer action.
 
 ## Evaluation records
 
 One evaluation cell is stored in
-`evaluations/<train|validation|test>/<artifact_id>/<target>/`.
+`evaluations/<train|validation|pilot|test>/<artifact_id>/<target>/`.
 
 | File in a cell | Contents |
 |---|---|

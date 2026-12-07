@@ -1,4 +1,4 @@
-MARTIAL 0.3.0
+MARTIAL 0.3.1
 Military Agent Refinement Through Iterative Assessment and Learning
 
 WINDOWS: Open PowerShell in the extracted MARTIAL folder.
@@ -28,10 +28,13 @@ profiles; OpenAI serves the sole GPT-6 Luna judge.
 
 4. RUN THE PAID PILOT
 
-.\.venv\Scripts\python.exe -m martial run --study runs/pilot --config configs/pilot.yaml --concurrency 2
+.\.venv\Scripts\python.exe -m martial run --study runs/pilot_v2 --config configs/pilot.yaml --concurrency 4
 
-This runs the small construction, optimization and validation workflow, then
-writes reports and an expert-review packet. The test partition stays closed.
+This runs the three-model integration pilot, writes reports and the expert-review
+packet, and leaves the test partition closed. Inspect readiness before the full
+study:
+
+Get-Content .\runs\pilot_v2\pilot_summary.json
 
 5. RUN THE FULL PAID STUDY
 

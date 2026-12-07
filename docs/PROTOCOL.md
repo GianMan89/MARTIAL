@@ -1,6 +1,6 @@
 # Experimental protocol
 
-MARTIAL 0.3.0 investigates doctrine-informed procedural skills for military
+MARTIAL 0.3.1 investigates doctrine-informed procedural skills for military
 command and staff decision support. It uses the C1–C10 subset of
 [HEERBench](https://github.com/GianMan89/HEERBench), independent task execution
 (E1), and the benchmark's pointwise judging and deterministic scoring functions.
@@ -79,12 +79,23 @@ provider routes, output budgets and dated fallback prices are recorded in
 The main study has 18 optimization sessions: three models × three repetitions
 × S3/S4. Each permits at most ten complete training evaluations, **including the
 seed**, and 60 agent turns. Every training evaluation uses all 199 training
-questions. The maximum skill length is 1,200 words. The agent can stop earlier.
+questions. The maximum skill length is 1,200 whitespace-separated words. The
+initial construction and optimization prompts recommend a length of approximately
+two thirds to three quarters of that ceiling (800–900 words under the supplied
+configuration) to leave a margin for imperfect adherence to length instructions.
+The recommendation is not a minimum or an additional acceptance criterion. The
+hard limit and the one-shot acceptance policy remain unchanged. The agent can
+stop earlier.
 
 The optimizer chooses JSON tool actions to inspect training material, read its
 current skill or feedback, write a revision, evaluate it, or stop. S4 can also
 search and read the allowed doctrine pages. The coordinator enforces scope and
-budgets. There is no arbitrary code execution, filesystem access or internet
+budgets. The action envelope may be surrounded by prose or Markdown fences,
+but multiple or malformed JSON objects are rejected. Each observation includes
+remaining action and evaluation budgets. At agent termination or the action cap,
+the coordinator evaluates an outstanding active revision if evaluation capacity
+remains; this consumes one of the existing training evaluations, not a new
+optimizer action. A seed-only outcome is recorded separately. There is no arbitrary code execution, filesystem access or internet
 search in the optimizer's tool interface.
 
 Separate repetition numbers identify separate stochastic executions; they do
@@ -112,6 +123,18 @@ seed, is evaluated on the 99 validation questions using the common target.
 Select the highest validation utility; break ties by fewer skill words and then
 earlier candidate order. Save the selected text before testing. The validation
 results never return to the optimizer for further editing.
+
+## Integration pilot
+
+The paid pilot is separate from the main study, with one repetition, all three
+model profiles, 12 training and six validation questions, two candidate
+evaluations (including the seed) and 32 action turns per optimization session.
+After selection, a separate `pilot` phase checks S0 and S5 and each target's
+matching S3/S4 artifact on the validation subset. It adds 12 cells / 72 answers
+and never opens the held-out test partition. Its scores are not main-study
+evidence. A readiness summary requires at least one changed evaluated revision
+per optimization session and full pilot/training/validation scoring coverage.
+The main study retains the 60-turn and ten-evaluation caps, split and schedule.
 
 ## Final evaluation
 
