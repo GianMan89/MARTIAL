@@ -253,6 +253,8 @@ class ExperimentTests(unittest.TestCase):
         self.assertEqual(before, {str(p.relative_to(self.path)): p.read_bytes() for p in after_paths})
 
     def test_invalid_one_shot_output_is_preserved_not_regenerated(self):
+        # Historical studies retain their strict policy until explicit recovery.
+        self.study.config["skill_length_policy"] = "strict"
         for condition in ("S1", "S2"):
             write_json(self.path / "artifacts" / artifact_id(condition, OPTIMIZER, 1) / "construction.json",
                        {"output": "", "completion": {"finish_reason": "stop"}, "messages": []})
@@ -307,10 +309,10 @@ class ExperimentTests(unittest.TestCase):
         resumed = self.open_study()
         first_optimizer_messages = []
         complete = resumed._complete
-        def inspect_first_request(model, messages, purpose, metadata, mock_text):
+        def inspect_first_request(model, messages, purpose, metadata, mock_text, **kwargs):
             if purpose == "optimizer" and not first_optimizer_messages:
                 first_optimizer_messages.extend(deepcopy(messages))
-            return complete(model, messages, purpose, metadata, mock_text)
+            return complete(model, messages, purpose, metadata, mock_text, **kwargs)
         with patch.object(resumed, "_complete", side_effect=inspect_first_request):
             resumed.optimize(conditions=["S3"])
         self.assertTrue(any("initial_training_result" in message["content"] for message in first_optimizer_messages))

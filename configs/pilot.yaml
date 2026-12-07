@@ -1,5 +1,5 @@
 # Small paid integration pilot; held-out test evaluation is disabled.
-name: ml4d_pilot_v2
+name: ml4d_pilot_v4
 data_dir: data/heerbench
 split_file: data/split.json
 models_file: configs/models.yaml
@@ -13,6 +13,9 @@ optimizer_protocol: v2
 max_train_evaluations: 2
 max_optimizer_turns: 32
 max_skill_words: 1200
+skill_length_policy: feedback_v1
+skill_repair_attempts: 2  # Initial seed + at most two constraint corrections, without benchmark feedback.
+skill_repair_max_output_tokens: 8192  # Fixed correction budget; the 1,200-word skill cap still applies.
 optimizer_max_output_tokens: 4096
 max_optimizer_history_chars: 180000
 max_tool_text_chars: 12000

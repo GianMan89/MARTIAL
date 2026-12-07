@@ -11,7 +11,7 @@ import yaml
 
 from . import __version__
 from .data import PROJECT_ROOT
-from .experiment import Study, demo, initialize
+from .experiment import Study, demo, initialize, recover_pilot
 from .providers import read_logs
 from .progress import message
 from .reporting import report
@@ -26,6 +26,9 @@ def parser() -> argparse.ArgumentParser:
     init = sub.add_parser("init", help="Copy inputs and configuration into a new study (offline)")
     init.add_argument("--study", required=True, type=Path)
     init.add_argument("--config", type=Path, default=PROJECT_ROOT / "configs/study.yaml")
+    recover = sub.add_parser("recover-pilot", help="Copy a seed-only pilot and add bounded skill correction (offline)")
+    recover.add_argument("--from-study", required=True, type=Path)
+    recover.add_argument("--study", required=True, type=Path, help="New destination; the source pilot is kept")
     example = sub.add_parser("demo", help="Run the entire tiny MOCK workflow without API keys or network")
     example.add_argument("--out", type=Path, default=Path("runs/demo"))
     run = sub.add_parser("run", help="Initialize or resume construction, optimization, selection and reporting",
@@ -43,7 +46,7 @@ def parser() -> argparse.ArgumentParser:
     descriptions = {
         "preflight": "Check local inputs, profiles and credential presence; no API calls",
         "estimate": "Show planned call counts and explicit illustrative cost assumptions",
-        "seed": "Prepare baselines and construct one-shot S1/S2 skills (paid API calls)",
+        "seed": "Prepare baselines and construct unoptimized S1/S2 skills (paid API calls)",
         "optimize": "Run training-only agentic S3/S4 optimization (paid API calls)",
         "select": "Select frozen skills using validation, after optimization ends (paid API calls)",
         "evaluate": "Evaluate every frozen artifact on test scenarios (paid API calls)",
@@ -100,6 +103,10 @@ def run_study(study: Study, *, dry_run: bool = False) -> dict:
     message(f"Planned ceilings: {estimate['max_train_answers']} training, "
             f"{estimate['max_validation_answers']} validation, {estimate['max_pilot_answers']} pilot and {estimate['max_test_answers']} test answers"
             " (before early stopping or reuse).")
+    if study._feedback_enabled():
+        message(f"Construction: {estimate['initial_seed_calls']} initial calls and at most "
+                f"{estimate['max_seed_repair_calls']} constraint-correction calls; "
+                "optimizer corrections remain inside its action budget.")
     steps = []
     phases = [("seed", study.seed), ("optimize", study.optimize), ("select", study.select)]
     if study.config.get("test_enabled"):
@@ -135,6 +142,10 @@ def main(argv=None) -> None:
     try:
         if args.command == "init":
             result = {"study": str(initialize(args.study, args.config)), "message": "Inputs copied. No API calls made."}
+        elif args.command == "recover-pilot":
+            result = {"study": str(recover_pilot(args.from_study, args.study)),
+                      "message": "Seed-only pilot copied with bounded constraint feedback. Source preserved; no API calls made. "
+                                 "Run the new study without --config to continue."}
         elif args.command == "demo":
             with redirect_stdout(sys.stderr):
                 result = demo(args.out)

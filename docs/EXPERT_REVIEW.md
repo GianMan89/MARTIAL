@@ -18,7 +18,7 @@ views are available:
 ```powershell
 # Include evaluated skill text only.
 .\.venv\Scripts\python.exe -m martial expert-review --study runs/ml4d --scope evaluated --out reviews/ml4d_evaluated
-# Include the final one-shot and selected optimized skill artifacts.
+# Include the final unoptimized and selected optimized skill artifacts.
 .\.venv\Scripts\python.exe -m martial expert-review --study runs/ml4d --scope final --out reviews/ml4d_final
 ```
 
@@ -85,6 +85,13 @@ The original text files remain in `sessions/<session_id>/revisions/` and
 `candidates/`, with initial/final artifacts in `artifacts/`. The report adds
 `skill_inventory.csv`, `skill_evolution.csv`, `skill_iterations.csv` and unified
 text differences under `skill_diffs/`. It does not replace those original files.
+
+Constraint-rejected proposals and pre-normalization construction drafts are kept
+separately in the study and linked by `skill_checks.csv`. The ordinary review
+packet contains the accepted effective skill revisions, including shortened
+texts that were actually used. `skill_recovery_summary.json` records correction
+and shortening outcomes for later analysis; these are not automatic judgments
+of readability or doctrinal quality.
 
 ## Proposed human-rating dimensions
 

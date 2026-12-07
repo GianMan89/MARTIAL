@@ -5,12 +5,20 @@ exercise implementation behaviour; they do not establish model performance,
 expert agreement or live account access. No paid inference or new human ratings
 are required to prepare the release.
 
-For version 0.3.1, **91 offline tests passed** on Python 3.13/Linux. These
-include the three-model validation-only mock pilot and its resume, tolerant
-action-envelope parsing, terminal-revision evaluation and seed-only outcomes.
-The tests use synthetic responses; they cannot establish live route availability
-or actual model improvement. The original pilot's recorded parsing and terminal
-revision failures motivated the changes.
+For version 0.3.2, **122 offline tests passed** on Python 3.12.16/Linux.
+No paid API calls were made. The suite includes the three-model validation-only
+mock pilot and resumption, action-envelope parsing, final-revision evaluation,
+exact word measurements, bounded construction corrections, deterministic
+shortening, incumbent preservation and seed-only pilot recovery. Synthetic
+responses cannot establish live route availability, actual model improvement or
+semantic completeness of a shortened skill.
+
+An additional end-to-end mock recovery fixture reproduced the old seed-length
+failure, reused five accepted constructions, and corrected the sixth saved draft.
+It completed 144 training, 72 validation and 72 pilot answer records with zero
+test calls. The original source pilot and all original construction responses
+remained unchanged; resuming the recovered workflow added no model calls. These
+are software checks with synthetic responses, not measured model results.
 
 ## Reproduce the checks
 
@@ -45,7 +53,7 @@ can be checked with explicitly labelled synthetic score fixtures.
 
 ## Environment and interfaces
 
-Local verification for this release uses Python 3.13/Linux. Direct dependency versions are listed
+Local verification for this release uses Python 3.12.16/Linux. Direct dependency versions are listed
 in `requirements-tested.txt`, and each initialized study records its installed
 versions. The provided GitHub Actions matrix covers Windows/Linux and Python
 3.11/3.12; native Windows and hosted jobs are not claimed as already executed.

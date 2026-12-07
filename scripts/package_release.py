@@ -1,7 +1,7 @@
 """Create a source/data ZIP from an explicit allowlist, excluding keys and runs.
 
 Run from the repository root:
-    python scripts/package_release.py --output ../MARTIAL_v0.3.0.zip
+    python scripts/package_release.py --output ../MARTIAL.zip
 This packs source inputs only. Study results are intentionally shared separately.
 """
 from __future__ import annotations

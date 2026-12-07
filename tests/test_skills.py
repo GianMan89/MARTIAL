@@ -6,7 +6,10 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 
+from martial.analysis import _api_usage
+from martial.length_control import measure_skill, truncate_skill
 from martial.skills import analyze_skills, export_expert_review, text_metrics
 from martial.util import write_json, write_text
 
@@ -167,6 +170,119 @@ class SkillHistoryTests(unittest.TestCase):
         self.assertEqual(metrics["nonempty_lines"], 4)
         self.assertNotIn("readability", metrics)
         self.assertNotIn("density", metrics)
+
+    def test_recovery_report_keeps_rejected_drafts_and_final_normalization(self):
+        directory = self.study / "artifacts" / self.seed_id
+        first, second = "one two three four five six seven eight", "one two three four five six"
+        effective, normalization = truncate_skill(second, 5)
+        write_text(directory / "construction_drafts/d000.md", first)
+        write_text(directory / "construction_drafts/d001.md", second)
+        write_text(directory / "skill.md", effective)
+        attempts = [{"attempt": i, "check": measure_skill(text, 5), "finish_reason": "stop",
+                     "issue": "overlength", "output_file": f"construction_drafts/d{i:03d}.md",
+                     "completion_file": "construction.json" if i == 0 else "construction_repairs/attempt_01.json"}
+                    for i, text in enumerate((first, second))]
+        write_json(directory / "construction_status.json", {
+            "artifact_id": self.seed_id, "condition": "S1", "optimizer": "private_optimizer", "repetition": 1,
+            "status": "complete", "attempts": attempts, "repair_calls": 1, "first_pass_valid": False,
+            "accepted_attempt": 1, "normalization": normalization,
+            "effective_words": len(effective.split()), "effective_skill_file": "skill.md"})
+        proposal_dir = self.study / "sessions" / self.sid / "proposals"
+        for turn, text, accepted in ((2, self.revised, True), (4, "", False), (5, first, True)):
+            _, normalized = truncate_skill(text, 5)
+            write_text(proposal_dir / f"p{turn:03d}.md", text)
+            write_json(proposal_dir / f"p{turn:03d}.json", {
+                "turn": turn, "check": measure_skill(text, 5), "accepted": accepted,
+                "effective_revision": turn if accepted else None,
+                "normalization": normalized if turn == 5 else None,
+                "status": "normalized" if turn == 5 else "accepted" if accepted else "empty",
+                "trigger": "terminal" if turn == 5 else None})
+        result = analyze_skills(self.study)
+        checks = read_csv(result["paths"]["skill_checks"])
+        summary = json.loads(Path(result["paths"]["skill_recovery_summary"]).read_text())
+        self.assertEqual(len(checks), 5)
+        self.assertEqual(summary["counts"]["seed_attempts"], 2)
+        self.assertEqual(summary["counts"]["first_pass_failures"], 1)
+        self.assertEqual(summary["counts"]["seed_repair_calls"], 1)
+        self.assertEqual(summary["counts"]["seed_constructions_truncated"], 1)
+        self.assertEqual(summary["counts"]["optimizer_proposals"], 3)
+        self.assertEqual(summary["counts"]["optimizer_proposals_truncated"], 1)
+        self.assertEqual(summary["selected_truncated_records"], 1)
+        rejected = next(r for r in checks if r["source_kind"] == "optimizer_proposal" and r["turn"] == "4")
+        self.assertEqual(rejected["accepted"], "False")
+        self.assertEqual(rejected["effective_skill_file"], "")
+        self.assertEqual(rejected["words"], "0")
+        seed_rows = [r for r in checks if r["source_kind"] == "seed_attempt"]
+        self.assertEqual(seed_rows[0]["truncated"], "False")
+        self.assertEqual(seed_rows[1]["truncated"], "True")
+        self.assertEqual(seed_rows[1]["effective_words"], "5")
+        self.assertEqual(seed_rows[1]["effective_skill_file"], f"artifacts/{self.seed_id}/skill.md")
+        terminal = next(r for r in checks if r["source_kind"] == "optimizer_proposal" and r["turn"] == "5")
+        self.assertEqual(terminal["trigger"], "terminal")
+        self.assertEqual(terminal["effective_skill_file"], f"sessions/{self.sid}/revisions/r005.md")
+        self.assertTrue(all((self.study / r["raw_skill_file"]).is_file() for r in checks))
+        rerun = analyze_skills(self.study)
+        self.assertEqual(summary, json.loads(Path(rerun["paths"]["skill_recovery_summary"]).read_text()))
+
+    def test_legacy_study_does_not_invent_recovery_outcomes(self):
+        result = analyze_skills(self.study)
+        checks = read_csv(result["paths"]["skill_checks"])
+        summary = json.loads(Path(result["paths"]["skill_recovery_summary"]).read_text())
+        self.assertEqual(checks, [])
+        self.assertEqual(summary["counts"]["seed_constructions"], 0)
+        self.assertEqual(summary["counts"]["first_pass_failures"], 0)
+        self.assertIn("legacy studies", " ".join(summary["notes"]))
+
+    def test_construction_repair_usage_is_attributed_to_matching_session(self):
+        events = [{"event": "response", "call_id": "repair-1", "attempt": 1,
+                   "purpose": "seed_repair", "model_id": "private_optimizer",
+                   "metadata": {"artifact_id": self.seed_id},
+                   "usage": {"prompt_tokens": 50, "completion_tokens": 10},
+                   "cost_usd": 0.01, "cost_source": "reported"}]
+        with patch("martial.analysis.read_logs", return_value=iter(events)):
+            usage, duplicates = _api_usage(self.study, [self.state])
+        self.assertEqual(duplicates, 0)
+        self.assertEqual(usage[0]["purpose"], "seed_repair")
+        self.assertEqual(usage[0]["phase"], "construction")
+        self.assertEqual(usage[0]["session_id"], self.sid)
+        self.assertEqual(usage[0]["cost_usd"], 0.01)
+
+    def test_terminal_normalization_history_uses_the_effective_evaluated_revision(self):
+        directory = self.study / "sessions" / self.sid
+        events = [json.loads(line) for line in self.transcript.read_text().splitlines()]
+        events[-1].update(revision_before=2, revision_after=2,
+                          result={"tool_error": "Overlong proposal; incumbent preserved", "revision": 2})
+        write_text(self.transcript, "\n".join(json.dumps(e) for e in events) + "\n")
+        candidate = {"candidate_id": "c002", "revision": 5, "status": "complete",
+                     "summary": {"selection_utility": .9, "n_scored": 6, "coverage": 1.0}}
+        self.state["candidates"].append(candidate)
+        self.state["terminal_evaluation"] = {"candidate_id": "c002", **candidate["summary"]}
+        write_json(directory / "candidates/c002/artifact.json", {
+            "artifact_id": f"{self.sid}_c002", "candidate_id": "c002", "revision": 5,
+            "condition": "S3", "optimizer": "private_optimizer", "repetition": 1})
+        write_text(directory / "candidates/c002/skill.md", self.unevaluated)
+        for marker_present in (True, False):
+            with self.subTest(marker_present=marker_present):
+                if marker_present:
+                    self.state["terminal_constraint_correction"] = {"revision": 5, "normalized": True}
+                else:
+                    self.state.pop("terminal_constraint_correction", None)
+                write_json(directory / "state.json", self.state)
+                rows = read_csv(analyze_skills(self.study)["paths"]["skill_iterations"])
+                terminal = rows[-1]
+                self.assertEqual(terminal["action"], "terminal_evaluation")
+                self.assertEqual(terminal["event_kind"], "coordinator")
+                self.assertEqual(terminal["active_revision_after"], "5")
+                self.assertEqual(terminal["active_skill_file"], f"sessions/{self.sid}/revisions/r005.md")
+                self.assertEqual(terminal["training_best_so_far_candidate_id"], "c002")
+                self.assertFalse(any(r["event_kind"] == "state_snapshot" for r in rows))
+                if marker_present:
+                    normalization = rows[-2]
+                    self.assertEqual(normalization["action"], "normalize_skill")
+                    self.assertEqual(normalization["revision_before"], "2")
+                    self.assertEqual(normalization["active_revision_after"], "5")
+                    self.assertEqual(normalization["training_best_so_far_candidate_id"], "c001")
+                    self.assertNotIn("c002", normalization["completed_candidates_available"])
 
 
 if __name__ == "__main__":

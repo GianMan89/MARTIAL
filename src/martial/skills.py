@@ -193,10 +193,19 @@ def _iterations(study: Path, sessions: dict[str, dict]) -> list[dict]:
                 available.add(result["candidate_id"])
             active = after
             row(event["turn"], name, before, active, "action", time=event.get("time_utc"))
+        correction = state.get("terminal_constraint_correction") or {}
+        if type(correction.get("revision")) is int:
+            before, active = active, correction["revision"]
+            row(state.get("turn", 0), "normalize_skill", before, active, "coordinator",
+                time=state.get("updated_utc"))
         terminal = state.get("terminal_evaluation")
         if terminal:
+            before = active
+            evaluated_revision = candidates.get(terminal["candidate_id"], {}).get("revision")
+            if type(evaluated_revision) is int:
+                active = evaluated_revision
             available.add(terminal["candidate_id"])
-            row(state.get("turn", 0), "terminal_evaluation", active, active, "coordinator",
+            row(state.get("turn", 0), "terminal_evaluation", before, active, "coordinator",
                 time=state.get("updated_utc"))
         if state.get("pending") is not None or state.get("revision", 0) != active:
             # A saved state can be ahead of the transcript after an interruption.
@@ -204,6 +213,112 @@ def _iterations(study: Path, sessions: dict[str, dict]) -> list[dict]:
             row(state.get("turn", 0), "saved_state", active, state.get("revision", 0), "state_snapshot",
                 pending=state.get("pending") is not None, time=state.get("updated_utc"))
     return rows
+
+
+def _skill_checks(study: Path, sessions: dict[str, dict]) -> tuple[list[dict], dict]:
+    """Summarize recorded validity checks without inferring unrecorded repairs."""
+    rows, seeds, proposals = [], [], []
+    mock = bool(_config(study).get("mock"))
+
+    def link(directory: Path, value) -> str | None:
+        if not value:
+            return None
+        path = Path(value)
+        if not path.is_absolute():
+            path = study / path if path.parts[0] in {"artifacts", "sessions"} else directory / path
+        return _relative(path, study)
+
+    def selected(sid: str, revision: int | None) -> bool:
+        chosen = _selection(study, sid)
+        return chosen is not None and any(c.get("candidate_id") == chosen and c.get("revision") == revision
+                                         for c in sessions.get(sid, {}).get("candidates", []))
+
+    def measurement(check: dict, normalization: dict | None, accepted: bool, effective_words=None) -> dict:
+        normalization = normalization or {}
+        return {**{key: check.get(key) for key in ("words", "characters", "estimated_tokens", "token_count_method",
+                                                  "max_words", "over_by", "nonempty", "within_limit")},
+                "accepted": accepted, "truncated": bool(normalization.get("truncated")),
+                "boundary_rule": normalization.get("boundary_rule"),
+                "original_words": normalization.get("original_words", check.get("words")),
+                "effective_words": normalization.get("effective_words", effective_words if effective_words is not None
+                                                       else check.get("words") if accepted else None),
+                "removed_words": normalization.get("removed_words", 0 if accepted else None),
+                "removed_fraction": normalization.get("removed_fraction", 0.0 if accepted else None)}
+
+    for path in sorted((study / "artifacts").glob("*/construction_status.json")):
+        status = read_json(path)
+        aid = status.get("artifact_id", path.parent.name)
+        metadata_path = path.parent / "artifact.json"
+        meta = read_json(metadata_path) if metadata_path.exists() else {}
+        common = {"condition": status.get("condition", meta.get("condition")),
+                  "optimizer": status.get("optimizer", meta.get("optimizer")),
+                  "repetition": status.get("repetition", meta.get("repetition"))}
+        parent = next((sid for sid, state in sessions.items() if state.get("seed_artifact_id") == aid), None)
+        seeds.append({**common, **status})
+        for attempt in status.get("attempts", []):
+            accepted = status.get("accepted_attempt") is not None and attempt.get("attempt") == status["accepted_attempt"]
+            rows.append({"record_id": f"seed:{aid}:{attempt.get('attempt')}", "source_kind": "seed_attempt",
+                         "artifact_id": aid, "session_id": parent, **common,
+                         "attempt": attempt.get("attempt"), "turn": None, "status": status.get("status"),
+                         "issue": attempt.get("issue"), "finish_reason": attempt.get("finish_reason"),
+                         "first_pass_valid": status.get("first_pass_valid"), "repair_calls": status.get("repair_calls"),
+                         **measurement(attempt.get("check") or {}, status.get("normalization") if accepted else None,
+                                       accepted, status.get("effective_words") if accepted else None),
+                         "selected_by_validation": bool(accepted and parent and selected(parent, 0)),
+                         "raw_skill_file": link(path.parent, attempt.get("output_file")),
+                         "completion_file": link(path.parent, attempt.get("completion_file")),
+                         "effective_skill_file": link(path.parent, status.get("effective_skill_file")) if accepted else None,
+                         "check_record_file": _relative(path, study), "trigger": None,
+                         "mock": bool(mock or status.get("mock", meta.get("mock", False)))})
+
+    for path in sorted((study / "sessions").glob("*/proposals/p*.json")):
+        proposal = read_json(path)
+        sid = path.parent.parent.name
+        state = sessions.get(sid, {})
+        common = {"condition": proposal.get("condition", state.get("condition")),
+                  "optimizer": proposal.get("optimizer", state.get("optimizer")),
+                  "repetition": proposal.get("repetition", state.get("repetition"))}
+        accepted = bool(proposal.get("accepted"))
+        revision = proposal.get("effective_revision")
+        proposals.append({**common, **proposal})
+        rows.append({"record_id": f"proposal:{sid}:{path.stem}", "source_kind": "optimizer_proposal",
+                     "artifact_id": None, "session_id": sid, **common, "attempt": None,
+                     "turn": proposal.get("turn"), "status": proposal.get("status"),
+                     "issue": proposal.get("issue"), "finish_reason": proposal.get("finish_reason"),
+                     "first_pass_valid": None, "repair_calls": None,
+                     **measurement(proposal.get("check") or {}, proposal.get("normalization"), accepted),
+                     "selected_by_validation": accepted and revision is not None and selected(sid, revision),
+                     "raw_skill_file": _relative(path.with_suffix(".md"), study), "completion_file": None,
+                     "effective_skill_file": f"sessions/{sid}/revisions/r{revision:03d}.md" if accepted and revision is not None else None,
+                     "check_record_file": _relative(path, study), "trigger": proposal.get("trigger"),
+                     "mock": bool(mock or proposal.get("mock", state.get("mock", False)))})
+
+    def totals(seed_records: list[dict], proposal_records: list[dict]) -> dict:
+        return {"seed_constructions": len(seed_records),
+                "seed_attempts": sum(len(s.get("attempts", [])) for s in seed_records),
+                "first_pass_valid": sum(s.get("first_pass_valid") is True for s in seed_records),
+                "first_pass_failures": sum(s.get("first_pass_valid") is False for s in seed_records),
+                "first_pass_unknown": sum(type(s.get("first_pass_valid")) is not bool for s in seed_records),
+                "seed_repair_calls": sum(s.get("repair_calls") or 0 for s in seed_records),
+                "seed_constructions_repaired": sum(bool(s.get("repair_calls")) for s in seed_records),
+                "seed_constructions_failed": sum(s.get("status") == "failed" for s in seed_records),
+                "seed_constructions_truncated": sum(bool((s.get("normalization") or {}).get("truncated")) for s in seed_records),
+                "optimizer_proposals": len(proposal_records),
+                "optimizer_proposals_accepted": sum(bool(p.get("accepted")) for p in proposal_records),
+                "optimizer_proposals_truncated": sum(bool((p.get("normalization") or {}).get("truncated")) for p in proposal_records)}
+
+    groups = sorted({(r.get("condition"), r.get("optimizer")) for r in seeds + proposals}, key=str)
+    summary = {"mock": mock, "counts": totals(seeds, proposals),
+               "by_condition_optimizer": [{"condition": condition, "optimizer": optimizer,
+                   **totals([s for s in seeds if (s.get("condition"), s.get("optimizer")) == (condition, optimizer)],
+                            [p for p in proposals if (p.get("condition"), p.get("optimizer")) == (condition, optimizer)])}
+                   for condition, optimizer in groups],
+               "selected_truncated_records": sum(bool(r["truncated"] and r["selected_by_validation"]) for r in rows),
+               "notes": ["Counts describe saved check records; legacy studies may not contain these records.",
+                         "Repair calls are construction calls without benchmark feedback; optimizer revisions use the existing action budget.",
+                         "Token counts in checks are labelled estimates, not provider-tokenizer counts or a separate limit.",
+                         "Raw proposals remain in the study and are linked from skill_checks.csv; blind review packets contain the usual saved skill revisions."]}
+    return rows, summary
 
 
 def analyze_skills(study_dir: str | Path, output_dir: str | Path | None = None) -> dict:
@@ -214,6 +329,7 @@ def analyze_skills(study_dir: str | Path, output_dir: str | Path | None = None) 
     sessions = _sessions(study)
     inventory, warnings = _inventory(study, sessions)
     iterations = _iterations(study, sessions)
+    checks, recovery_summary = _skill_checks(study, sessions)
     evolution = []
     for sid, state in sessions.items():
         revisions = sorted((r for r in inventory if r["source_kind"] == "revision" and r["session_id"] == sid),
@@ -239,10 +355,15 @@ def analyze_skills(study_dir: str | Path, output_dir: str | Path | None = None) 
                               "seed_skill_file": _relative(seed_path, study), **diff_fields})
             previous = revision
     paths = {}
-    for name, records in (("skill_inventory", inventory), ("skill_evolution", evolution), ("skill_iterations", iterations)):
+    for name, records in (("skill_inventory", inventory), ("skill_evolution", evolution), ("skill_iterations", iterations),
+                          ("skill_checks", checks)):
         path = output / f"{name}.csv"
-        _csv(path, records, fields=None if records else ["session_id", "skill_file"])
+        _csv(path, records, fields=None if records else ["session_id", "raw_skill_file", "effective_skill_file"]
+             if name == "skill_checks" else ["session_id", "skill_file"])
         paths[name] = str(path)
+    recovery_path = output / "skill_recovery_summary.json"
+    write_json(recovery_path, recovery_summary)
+    paths["skill_recovery_summary"] = str(recovery_path)
     mock = bool(_config(study).get("mock") or any(r["mock"] for r in inventory))
     text = ["# MARTIAL skill history and evolution", "",
             "**MOCK / NOT EMPIRICAL RESULTS.**" if mock else "Offline descriptive analysis of saved skill artifacts.", "",
@@ -250,6 +371,8 @@ def analyze_skills(study_dir: str | Path, output_dir: str | Path | None = None) 
             "- `skill_inventory.csv` links every available seed, revision, evaluated/pending candidate, selected artifact and no-skill baseline to its original Markdown file.",
             "- `skill_iterations.csv` records the active skill after each action, including actions that do not edit it. Turn 0 denotes the seed. A state-snapshot row can describe pending work after an interruption.",
             "- `skill_evolution.csv` and `skill_diffs/` describe changes relative to the previous saved revision and the original seed.", "",
+            "- `skill_checks.csv` links every recorded construction attempt and optimizer write proposal to its raw text, measured length and accepted effective skill. It retains rejected proposals and truncation details.",
+            "- `skill_recovery_summary.json` reports first-pass validity, construction repair calls and final truncations overall and by condition/optimizer. Historical studies without these records have no inferred recovery outcomes. Token estimates in checks are not exact model-tokenizer counts.", "",
             "## Interpretation", "",
             "The active revision is the text currently held by the optimizer. The training-best-so-far candidate is a retrospective summary among completed evaluations available by that turn, using training utility and the declared shorter-skill/earlier-candidate tie-break. It is not an acceptance decision made by the optimizer. Future candidate scores are excluded from that summary. The eventual validation choice is shown separately for retrospective analysis and was not available during optimization.", "",
             "Word counts use whitespace-separated tokens. Characters and line counts describe the saved text; headings and list items use simple Markdown syntax. Similarities and insert/delete counts use difflib word-sequence alignment, while the unified diffs retain line-level text changes. These are descriptive properties, not validated measures of readability, useful information density, military quality, doctrine retention, or cognitive workload. Semantic assessment requires a qualified reviewer and explicit criteria.", "",
@@ -260,7 +383,8 @@ def analyze_skills(study_dir: str | Path, output_dir: str | Path | None = None) 
     write_text(path, "\n".join(text) + "\n")
     paths["skill_analysis"] = str(path)
     return {"paths": paths, "counts": {"skill_records": len(inventory), "revisions": len(evolution),
-                                        "iteration_records": len(iterations), "warnings": len(warnings)}, "mock": mock}
+                                        "iteration_records": len(iterations), "skill_checks": len(checks),
+                                        "warnings": len(warnings)}, "mock": mock}
 
 
 RATING_FIELDS = ["skill_id", "reviewer_id", "readability_1_5", "actionability_1_5", "useful_density_1_5",

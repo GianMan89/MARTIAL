@@ -1,6 +1,6 @@
 # Experimental protocol
 
-MARTIAL 0.3.1 investigates doctrine-informed procedural skills for military
+MARTIAL 0.3.2 investigates doctrine-informed procedural skills for military
 command and staff decision support. It uses the C1–C10 subset of
 [HEERBench](https://github.com/GianMan89/HEERBench), independent task execution
 (E1), and the benchmark's pointwise judging and deterministic scoring functions.
@@ -33,8 +33,8 @@ exposed through optimizer tools.
 | Condition | Initial construction | Further adaptation | Final target context |
 |---|---|---|---|
 | S0 | No skill | None | Scenario and question |
-| S1 | One-shot generation from the common task description | None | S0 plus the skill |
-| S2 | One-shot generation from task description and fixed doctrine | None | S0 plus the skill |
+| S1 | Unoptimized construction from the common task description | None | S0 plus the skill |
+| S2 | Unoptimized construction from task description and fixed doctrine | None | S0 plus the skill |
 | S3 | Exact corresponding S1 skill | Training-feedback optimization | S0 plus the selected skill |
 | S4 | Exact corresponding S2 skill | Training-feedback optimization with doctrine tools | S0 plus the selected skill |
 | S5 | No generated skill | None | S0 plus the complete fixed doctrine excerpt |
@@ -44,7 +44,8 @@ text, as do S2/S4. If validation retains the seed, that result is kept. A select
 skill identical to its seed may reuse the matching seed's test answers, with
 explicit `reused_from` links; those records are not independent observations.
 
-The one-shot calls receive no benchmark examples or evaluation feedback. S3/S4
+Initial construction and its bounded corrections receive no benchmark examples
+or evaluation feedback. S3/S4
 can inspect training questions, source material, reference criteria and training
 feedback through bounded tools. They edit one reusable skill for all three
 analytical categories. No expert-authored skill is required.
@@ -57,7 +58,7 @@ The common source is **JP 5-0: Joint Planning, 1 December 2020**, printed pages
 initiation, mission analysis and the transition to course-of-action development.
 Its edition and extent are fixed before experiments.
 
-S2 receives the entire excerpt during one-shot generation. S4 starts from that
+S2 receives the entire excerpt during initial construction. S4 starts from that
 S2 skill and can search/read only the same excerpt during optimization. S5 supplies
 the complete excerpt directly to every target request. S1/S3 do not receive this
 external source, although their models may possess related pretrained knowledge.
@@ -84,11 +85,13 @@ initial construction and optimization prompts recommend a length of approximatel
 two thirds to three quarters of that ceiling (800–900 words under the supplied
 configuration) to leave a margin for imperfect adherence to length instructions.
 The recommendation is not a minimum or an additional acceptance criterion. The
-hard limit and the one-shot acceptance policy remain unchanged. The agent can
-stop earlier.
+hard limit is applied to the effective skill used for evaluation. Construction
+and correction follow the length-control procedure below. The agent can stop
+earlier.
 
 The optimizer chooses JSON tool actions to inspect training material, read its
-current skill or feedback, write a revision, evaluate it, or stop. S4 can also
+current skill or feedback, measure a proposed skill, write a revision, evaluate
+it, or stop. S4 can also
 search and read the allowed doctrine pages. The coordinator enforces scope and
 budgets. The action envelope may be surrounded by prose or Markdown fences,
 but multiple or malformed JSON objects are rejected. Each observation includes
@@ -101,6 +104,82 @@ search in the optimizer's tool interface.
 Separate repetition numbers identify separate stochastic executions; they do
 not guarantee provider-level deterministic random seeds or synchronized sampling.
 Every written revision and completed action is saved, including unevaluated drafts.
+
+## Skill length and bounded correction
+
+New studies use `skill_length_policy: feedback_v1` and
+`skill_repair_attempts: 2`. The scientific length constraint is the exact count
+of whitespace-separated words in the extracted Markdown skill, including
+headings and list markers. The local measurement tool also returns a character
+count and `ceil(characters / 4)` as a labelled token estimate. This estimate is
+not a model-tokenizer count and does not impose another acceptance limit. Actual
+request token usage remains in the API journal and includes the request context
+and provider-reported reasoning where applicable.
+
+**Initial construction.** S1/S2 receive the common task description and, for S2,
+the fixed doctrine excerpt. The coordinator measures each returned draft. A
+nonempty skill within the word limit and with a usable completion state is
+accepted immediately. An overlong, empty or token-limited response receives
+explicit length/completion feedback and at most two correction calls to the
+same model and provider. Correction has no benchmark examples, reference
+answers, scores or access to validation/test material. The original request has
+a 4,096-token output budget; each correction has a declared 8,192-token budget
+so that a reasoning budget exhausted before visible text is not treated as an
+ordinary word-count violation. These are completion budgets, separate from the
+1,200-word limit on the effective skill.
+
+The first valid correction is accepted. If the allowance is exhausted, the
+latest usable nonempty Markdown draft is shortened deterministically when
+necessary and retained with its incomplete/truncation state recorded. A usable
+provider-truncated draft may be retained even when already within the word cap;
+`normalization.provider_truncated` makes that separate limitation explicit. Only
+returned skill text is considered; provider reasoning fields are not used as a
+replacement skill. An empty or recognised refusal response is not converted into a successful skill. If no
+usable draft exists, construction records the failure and pauses after collecting
+the planned seed outcomes. Dependent optimization requires an available seed.
+The attempt limit survives resumption, and a completed construction is never
+resampled. S1/S2 are therefore unoptimized construction conditions with bounded
+constraint correction, not strictly one-call conditions. In the pilot this permits
+six initial construction calls and at most 12 correction calls; the main study
+permits 18 initial calls and at most 36 corrections, excluding HTTP retries.
+
+**Agentic optimization.** `measure_skill` reports the same local measurements
+without evaluating a proposed skill. `write_skill` automatically performs that
+check. The first two consecutive overlength writes return counts and corrective
+feedback while retaining the valid incumbent; a third overlength write is
+shortened by the fixed rule. These calls and corrections use the existing agent
+action budget. Proposed texts and measurements remain available even when the
+proposal is rejected. The accepted effective text is returned to the agent after
+shortening. At session termination, a pending overlong proposal can be shortened
+and evaluated only if an existing candidate-evaluation slot remains. Otherwise,
+the incumbent and previously evaluated candidates remain available. Malformed
+JSON actions are not reconstructed from incomplete content. When an optimizer
+response hits its output-token limit, the following action uses the fixed
+8,192-token recovery budget. It still consumes one of the existing action turns.
+Three consecutive invalid actions end the session after at most two corrective
+turns, preserving the valid incumbent and eligible evaluated candidates. The
+termination/evaluation rules above also apply to this stop. These bounded
+methodological safeguards do not change the provider HTTP retry framework.
+
+**Deterministic fallback.** For an overlong skill, retain the latest paragraph or
+list-item boundary within the word limit that preserves at least 80% of the
+limit. If none exists, use the latest sentence-punctuation boundary in that
+window; otherwise cut after exactly the maximum number of words. Preserve the
+original prefix and its internal Markdown spacing. The boundary rule is a
+heuristic, not evidence of semantic completeness. Preserve the original draft,
+effective skill, counts, removed fraction, boundary choice and completion state.
+All subsequent evaluation and optimization use the effective skill. Report
+correction and truncation frequency by model and condition, including selected
+skills, using `reports/skill_checks.csv` and
+`reports/skill_recovery_summary.json`. Truncation can remove later instructions
+and affect verbose outputs differently; this intervention is part of the declared method.
+
+Successful legacy studies retain their saved method. `recover-pilot` creates a
+separate recovery study only from a test-disabled pilot that has not begun
+optimization, evaluation or selection. It preserves source inputs and original
+construction requests/responses, records the policy change, and reuses successful
+skills without another generation. The recovered pilot checks implementation and
+is not a main-study repetition.
 
 ## Selection objective
 
@@ -135,6 +214,10 @@ and never opens the held-out test partition. Its scores are not main-study
 evidence. A readiness summary requires at least one changed evaluated revision
 per optimization session and full pilot/training/validation scoring coverage.
 The main study retains the 60-turn and ten-evaluation caps, split and schedule.
+The construction summary additionally exposes corrections, incomplete outputs
+and deterministic shortening. Review their frequency and retained text before
+accepting the pilot; technical completion does not establish that shortening
+preserved all intended instructions.
 
 ## Final evaluation
 

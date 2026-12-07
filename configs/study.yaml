@@ -13,6 +13,9 @@ optimizer_protocol: v2
 max_train_evaluations: 10  # Includes the exact S1/S2 starting skill.
 max_optimizer_turns: 60
 max_skill_words: 1200
+skill_length_policy: feedback_v1
+skill_repair_attempts: 2  # Initial seed + at most two constraint corrections, without benchmark feedback.
+skill_repair_max_output_tokens: 8192  # Also used after a token-limited optimizer action, within its action cap.
 optimizer_max_output_tokens: 4096
 max_optimizer_history_chars: 180000
 max_tool_text_chars: 12000

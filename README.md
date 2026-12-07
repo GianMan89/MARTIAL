@@ -34,7 +34,7 @@ explains extraction, key setup and the commands below.
 
 ```powershell
 # Run the small paid pilot, including reports and the skill-review packet.
-.\.venv\Scripts\python.exe -m martial run --study runs/pilot_v2 --config configs/pilot.yaml --concurrency 4
+.\.venv\Scripts\python.exe -m martial run --study runs/pilot_v4 --config configs/pilot.yaml --concurrency 4
 # Run the full study after checking the pilot.
 .\.venv\Scripts\python.exe -m martial run --study runs/ml4d --config configs/study.yaml --concurrency 4
 ```
@@ -43,7 +43,7 @@ explains extraction, key setup and the commands below.
 skills, optimizes them, selects checkpoints and evaluates the test set when enabled.
 It then generates the reports and an expert-review packet. The pilot checks all three models in one repetition on a small training/validation
 subset; its validation-only integration checks keep the test partition closed.
-Read `runs/pilot_v2/pilot_summary.json` before starting the main study. Progress is printed during execution. Repeat `run --study
+Read `runs/pilot_v4/pilot_summary.json` before starting the main study. Progress is printed during execution. Repeat `run --study
 runs/ml4d` to resume using its saved inputs. Add `--dry-run` to prepare and inspect
 a study without model calls. Existing expert-review packets are preserved.
 
@@ -52,8 +52,8 @@ a study without model calls. Existing expert-review packets are preserved.
 | Condition | Construction and adaptation | Target-model context |
 |---|---|---|
 | S0 | No skill | Scenario and current question |
-| S1 | One-shot skill from the task description | S0 plus the generated skill |
-| S2 | One-shot skill from the task description and doctrine | S0 plus the generated skill |
+| S1 | Unoptimized skill from the task description | S0 plus the generated skill |
+| S2 | Unoptimized skill from the task description and doctrine | S0 plus the generated skill |
 | S3 | Starts from the exact S1 skill; agentic optimization using training feedback | S0 plus the selected skill |
 | S4 | Starts from the exact S2 skill; agentic optimization using training feedback and doctrine access | S0 plus the selected skill |
 | S5 | Direct doctrine baseline; no generated skill | S0 plus the complete fixed doctrine excerpt |
@@ -64,13 +64,24 @@ reference. The experiment supplies only the declared excerpt. S5 tests direct
 access to that information at inference time; it is not a retrieval-augmented
 system or a full-manual condition.
 
+Initial construction permits at most two corrections using automatic length and
+output-validity feedback. These corrections receive no benchmark examples or
+scores. A fixed 1,200-word cap is enforced after the correction allowance;
+original responses, effective skills and any shortening remain inspectable.
+S1/S2 are therefore unoptimized construction conditions, not strictly single-call
+conditions. The [protocol](docs/PROTOCOL.md) defines the bounded recovery policy.
+
 The optimizer chooses actions through an explicit tool interface. It may inspect
-training material, review feedback, write revisions, request evaluation and stop.
+training material, review feedback, measure proposed skill length, write revisions,
+request evaluation and stop.
 The full study permits ten training evaluations per session, including the seed.
 At termination, the coordinator evaluates the latest written revision if it has
 not yet been evaluated and the existing evaluation budget permits it.
 Validation begins after all sessions finish. It selects among evaluated candidates;
-validation and test feedback do not return to the optimizer.
+validation and test feedback do not return to the optimizer. Three consecutive
+invalid optimizer actions stop that session with its valid candidate history
+preserved. An action following a token-limited response uses a fixed recovery
+output budget within the original action allowance.
 
 ## Dataset and model roles
 
@@ -116,7 +127,9 @@ Every saved skill revision is retained, including unevaluated drafts. The review
 packet contains complete texts, blank ratings for readability and military
 content, and a separate index linking texts to conditions and iterations.
 Automatic text counts do not establish human comprehensibility or useful
-information density.
+information density. `reports/skill_checks.csv` links proposed and effective
+texts; `reports/skill_recovery_summary.json` reports corrections and shortening
+by model and condition.
 
 ## Documentation
 
@@ -139,5 +152,6 @@ Cite this software using [CITATION.cff](CITATION.cff), the publication repositor
 can be cited independently of its accompanying manuscript.
 
 MARTIAL and the reused HEERBench software are MIT licensed. MA-derived data and
-annotations are CC BY 4.0. The public US doctrine retain its own attribution
+annotations are CC BY 4.0. The public US doctrine and the accompanying author-provided
+[HEERBench paper](docs/references/HEERBench_paper.pdf) retain their own attribution
 and rights. See [NOTICE](NOTICE) and [sources](docs/SOURCES.md).

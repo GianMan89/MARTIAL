@@ -1,5 +1,32 @@
 # Changes and compatibility
 
+## MARTIAL 0.3.2 — 7 December 2026
+
+- Adds exact local word-count feedback and a labelled token estimate before skill
+  acceptance. The optimizer can inspect a proposal with `measure_skill`;
+  `write_skill` also checks length automatically.
+- Allows at most two same-model construction corrections without benchmark
+  feedback. Correction uses a declared 8,192-token output budget; initial
+  construction and ordinary optimizer calls retain 4,096 tokens. An optimizer
+  action after token exhaustion also uses the 8,192-token recovery cap, within
+  the existing action allowance. S1/S2 are unoptimized construction conditions rather than strictly single-call conditions.
+- Uses deterministic prefix shortening as the final length safeguard, preserving
+  original drafts, effective texts, measurements, completion state and provenance.
+  Empty or recognised refusal outputs never become successful skills.
+- Keeps optimizer corrections within the existing action budget and preserves
+  the valid incumbent while an overlength proposal is corrected. A final pending
+  proposal is evaluated only within the existing candidate budget.
+- Stops a session after three consecutive invalid optimizer actions, preserving
+  its valid candidate history. Reports constraint checks and recovery counts in
+  `skill_checks.csv` and `skill_recovery_summary.json`.
+- Adds an offline `recover-pilot` command for seed-only, test-disabled pilots.
+  Recovery preserves the source study, original requests and accepted seeds,
+  with explicit protocol-change provenance. Existing studies do not silently
+  adopt the new policy.
+- Retains the dataset, split, model/provider identities, judge, metrics, conditions
+  and training/validation/test workload. Correction calls are additional and
+  included in the saved usage records.
+
 ## MARTIAL 0.3.1 — 7 December 2026
 
 - Fix optimizer action-envelope parsing for prose/fenced JSON; reject ambiguous

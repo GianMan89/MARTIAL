@@ -280,7 +280,8 @@ def _api_usage(study: Path, sessions: list[dict]) -> tuple[list[dict], int]:
         aid = metadata.get("artifact_id")
         session, candidate = candidate_ids.get(aid, (aid if aid in session_ids else seed_sessions.get(aid), metadata.get("candidate_id")))
         purpose = event.get("purpose", previous.get("purpose"))
-        phase = metadata.get("phase") or {"seed": "construction", "optimizer": "optimization"}.get(purpose)
+        phase = metadata.get("phase") or {"seed": "construction", "seed_repair": "construction",
+                                           "optimizer": "optimization"}.get(purpose)
         cost = _finite(event.get("cost_usd"))
         source = event.get("cost_source") if cost is not None else "unavailable"
         if source not in {"reported", "estimated"}:
@@ -534,7 +535,7 @@ def analyze(study_dir: str | Path, output_dir: str | Path | None = None, bootstr
             "An absent API journal is explicitly flagged: a zero sum then means no cost records were available, not that real "
             "inference was free. The completeness flag concerns logged attempts and available generation references; it is "
             "not provider-invoice reconciliation or proof that an externally edited journal contains every call.", "",
-            "Training cumulative usage includes the matching one-shot construction, prior/current training candidate calls, "
+            "Training cumulative usage includes the matching construction and any validity-repair calls, prior/current training candidate calls, "
             "and optimizer actions through that candidate's evaluation turn. Validation usage is reported separately. "
             "Missing action-turn metadata is flagged instead of guessed. Shared seed construction is attributed to its matched "
             "session, while api_usage.csv contains the actual unique billed attempts. Usage fields repeat across the three "

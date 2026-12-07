@@ -16,6 +16,8 @@ records. Reports can be regenerated offline.
 | `inputs/doctrine/pages.json` | Fixed JP 5-0 excerpt used by S2/S4/S5 |
 | `pilot_summary.json` | Integration-only session outcomes, candidate counts, route checks and readiness flags |
 | `test_plan.json` | Planned final-test cells and questions, written before the first test call |
+| `recovery/provenance.json`, `original_config.yaml`, `original_manifest.json` | Origin and retained settings of a recovered seed-only pilot; absent in ordinary new studies |
+| `inputs/legacy_prompts/` | Former prompt copies retained when recovering a seed-only pilot |
 
 The target receives scenario data, its current question and the condition's added
 context. Current-question references and scoring criteria remain evaluator-only.
@@ -29,26 +31,50 @@ these cells have no observed score. It is absent until final evaluation starts.
 | `artifacts/<id>/artifact.json` | Condition, optimizer, repetition and provenance |
 | `artifacts/<id>/skill.md` | Complete initial or selected skill; empty for S0/S5 |
 | `artifacts/S5_rNN/context.md` | Exact page-labelled doctrine text supplied by S5 |
-| `artifacts/<id>/construction.json` | S1/S2 construction request, raw response and completion metadata |
+| `artifacts/<id>/construction.json` | Original S1/S2 construction request, raw response and completion metadata; retained unchanged |
+| `artifacts/<id>/construction_repairs/attempt_NN.json` | Each bounded correction request, response and completion metadata |
+| `artifacts/<id>/construction_drafts/dNNN.md` | Complete original and correction drafts before shortening |
+| `artifacts/<id>/construction_status.json` | Attempt measurements, completion checks, accepted draft, effective counts and shortening provenance |
 | `sessions/<id>/state.json` | Saved agent progress, counters, available candidates and completion state |
 | `sessions/<id>/transcript.jsonl` | Agent requests, responses, actions, observations and active-revision links |
-| `sessions/<id>/revisions/rNNN.md` | Every written revision, including unevaluated drafts |
+| `sessions/<id>/revisions/rNNN.md` | Every accepted effective revision, including unevaluated drafts |
+| `sessions/<id>/proposals/pTURN.md`, `.json` | Submitted skill text and its length check, including overlength proposals awaiting correction |
 | `sessions/<id>/candidates/cNNN/` | Evaluated candidate metadata and exact skill text |
 | `selections/<id>.json` | Validation results and final checkpoint selection |
 
-For example, `S1_deepseek_v4_flash_r01` identifies a one-shot skill;
+For example, `S1_deepseek_v4_flash_r01` identifies an unoptimized initial skill;
 `S3_deepseek_v4_flash_r01` identifies the corresponding optimization session and
 selected artifact. S0 and S5 are shared across optimizer comparisons and have IDs
 such as `S0_r01` and `S5_r01`.
 
 Every revision is retained, but only evaluated candidates enter validation.
-Candidate zero is the exact paired one-shot seed and counts against the evaluation
+Candidate zero is the exact paired effective seed and counts against the evaluation
 budget. Selection starts after every planned optimization session finishes.
-A stored one-shot result is reused on resume rather than silently regenerated.
+Saved construction attempts and their correction allowance are reused on resume.
+A successful construction is not sampled again.
 The session state records `optimization_outcome`, `distinct_revised_evaluations`
 and, where applicable, the coordinator's `terminal_evaluation`. Candidate metadata
 records the trigger and turn. A terminal evaluation is a separate coordinator
 event, not an extra optimizer action.
+
+The first valid construction draft is used. At most two correction calls are
+allowed, with the same saved allowance on resume. The resulting `skill.md` is the
+exact effective text used for evaluation and as the paired optimization seed.
+Construction and proposal records retain original/effective word counts,
+completion state and any deterministic shortening. Their token counts are
+explicit estimates from character length; actual API usage is recorded separately.
+A failed or rejected proposal does not overwrite the valid incumbent. Three
+consecutive invalid optimizer actions record `stop_reason: invalid_action_allowance`
+and end that session within the original action budget. A following action after
+a token-limited optimizer response uses the declared 8,192-token recovery cap.
+A construction draft retained after provider truncation is marked by
+`normalization.provider_truncated`, even if no word-limit cut was needed.
+
+A study created with `recover-pilot` retains the original pilot and records its
+origin. Saved former prompt copies are retained under `inputs/legacy_prompts/`;
+original construction messages remain authoritative for previously generated
+drafts. Recovery does not relabel those calls as newly generated with updated
+prompts. Use a fresh main study for the complete revised protocol.
 
 ## Evaluation records
 
@@ -163,9 +189,16 @@ is conditional on the available pairs and must be reported with coverage.
 | `negative_transfer.csv` | Descriptive deterioration relative to S0, paired seeds and S5 |
 | `doctrine_optimization_interaction.csv`, `interaction_questions.csv` | Complete matched S1–S4 interaction inputs and estimates |
 | `skill_inventory.csv`, `skill_evolution.csv` | Complete skill provenance, lengths and textual changes |
+| `skill_checks.csv` | Every recorded construction attempt and optimizer write proposal, raw text links, counts, acceptance and shortening |
+| `skill_recovery_summary.json` | First-pass validity, construction corrections and final shortening, overall and by condition/optimizer |
 | `skill_iterations.csv`, `skill_diffs/` | Action-to-skill links and readable revision differences |
 | `analysis.md`, `skill_analysis.md` | Interpretation and data-availability notes |
 | `expert_review/` in the study root | Full skill texts, blank reviewer forms and separate analyst mappings |
+
+Rejected proposals remain available in the study and are linked from
+`skill_checks.csv`; the blind expert-review packet contains the accepted saved
+skill revisions. Historical studies without recovery records have no inferred
+correction or truncation outcomes.
 
 The automatic workflow creates an expert packet only when its destination is
 absent or empty; existing ratings are preserved. Export an updated packet to a

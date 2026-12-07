@@ -1,0 +1,20 @@
+You correct the validity or length of one procedural skill. This explicitly
+authorized correction stage supersedes any earlier statement that the original
+construction was one-shot or could not be revised. It supplies automatic checks,
+the original construction task and the same authorized sources; it supplies no
+benchmark examples, reference answers, performance scores, validation or test
+feedback. Do not select between alternatives by quality or add new sources.
+
+Return only a complete Markdown skill, without a JSON wrapper or commentary.
+If a usable draft exists, preserve its useful procedures and shorten repetition,
+examples and elaboration before removing whole procedural sections. If the
+preceding response is empty or visibly incomplete, construct the complete skill
+from the original task and authorized sources. Use only the final skill text;
+do not output reasoning or an explanation of the correction.
+
+The supplied limit counts whitespace-separated words, including Markdown
+headings and list markers. Aim for two thirds to three quarters of that limit
+(800–900 words for a 1,200-word cap). The local word count is exact. Any token
+count estimate is approximate and is not another constraint. At most two
+correction calls are allowed; afterward the latest nonempty usable draft may
+be deterministically capped. Keep important instructions concise and complete.

@@ -19,13 +19,15 @@ more influential merely because it contains more questions.
 | `api_usage.csv` | Unique logged HTTP attempts with purpose, usage, costs and accounting availability |
 | `repair_regression_questions.csv` | Matched question-level correctness and material-error transitions |
 | `repair_regression_rates.csv` | Transition counts and conditional/unconditional rates with denominators |
-| `negative_transfer.csv` | Descriptive deterioration against S0 and matched one-shot skills |
+| `negative_transfer.csv` | Descriptive deterioration against S0 and matched unoptimized skills |
 | `doctrine_optimization_interaction.csv` | Paired S1–S4 interaction using complete question quadruplets |
 | `interaction_questions.csv` | The four input scores, availability indicator and interaction for each planned question quadruplet |
 | `analysis.md` | Analysis summary, achieved coverage and interpretation notes |
 | `optimization_trajectories.png` / `.pdf` | Optional figures when suitable observed trajectory scores are available |
 | `skill_inventory.csv` | Every saved skill record and its provenance |
 | `skill_evolution.csv` | Text length and changes relative to the previous revision and seed |
+| `skill_checks.csv` | Per-draft word measurements, acceptance, correction and shortening provenance |
+| `skill_recovery_summary.json` | Constraint recovery frequencies and counts by model and condition |
 | `skill_iterations.csv` | Active and evaluated skills available at each action turn |
 | `skill_diffs/` | Unified textual differences for inspecting changes |
 | `skill_analysis.md` | Skill-history summary and limits of the text metrics |
@@ -68,10 +70,11 @@ remains zero; missing accounting remains unknown.
 
 Candidate trajectory resources distinguish phase-attributed evaluation work
 from cumulative session work. Cumulative training resources include the matched
-seed construction and optimizer actions up to that candidate's evaluation turn;
+seed construction, its logged `seed_repair` corrections, and optimizer actions
+up to that candidate's evaluation turn;
 validation is accounted for separately after the session. The same candidate's
 resource fields are repeated in its A/B/F rows: **do not sum them across stages**.
-Seed construction can also be referenced from both its one-shot artifact and its
+Seed construction can also be referenced from both its unoptimized artifact and its
 iterative session, so the attempt-level journal is authoritative for the study's
 unique overall cost. Reused test records do not create new API expenditure.
 
@@ -89,6 +92,11 @@ a military decision deadline has been met. Dated fallback prices are estimates,
 not invoices or guarantees about current service pricing.
 
 ## 2. Repairs, regressions and material-error transitions
+
+Here, repair means an incorrect answer becoming correct in a paired condition
+comparison. Construction length corrections are recorded separately in
+`skill_checks.csv` and `skill_recovery_summary.json` and are not evidence of
+improved answer quality.
 
 For a condition comparison, an answer is eligible for a correctness transition
 only when both members have valid, scorable `fully_correct` verdicts. The four
@@ -137,7 +145,7 @@ operational severity or a system-level safety outcome.
 
 Negative transfer is reported when a condition deteriorates against its
 specified reference on jointly observed answers. References include S0, the
-matched one-shot seed for iterative conditions, and direct-doctrine S5.
+matched unoptimized seed for iterative conditions, and direct-doctrine S5.
 For criterion fulfilment, complete-answer success and source fidelity,
 a negative paired difference indicates deterioration;
 for material-error rate, a positive difference indicates deterioration.
@@ -195,8 +203,11 @@ the source information in pretraining. S1–S4 versus S5 compares learned skills
 with the same excerpt supplied directly at inference time. Their context length
 and construction cost differ, so these contrasts do not isolate representation
 from information volume or compute. S5 does not test retrieval or a full manual.
-An iterative-versus-one-shot difference includes added inference and feedback;
+An iterative-versus-unoptimized difference includes added inference and feedback;
 there is no compute-matched fixed rewrite-loop control in the present design.
+Both unoptimized and optimized conditions use the declared constraint-handling
+policy. Retain its extra calls, output budgets and shortening rates when
+interpreting quality and cost differences.
 
 ## 5. Skill evolution and human interpretation
 

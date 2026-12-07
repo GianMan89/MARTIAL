@@ -21,8 +21,16 @@ Tools:
 - read_scenario: {"case_id": "...", "offset": 0, "length": 8000} -> a training
   scenario slice; request further offsets to read additional text.
 - read_skill: {} -> the current skill.
+- measure_skill: {"text": "draft Markdown"} -> exact whitespace-separated word
+  count, character count, and an explicitly approximate token count. This local
+  tool does not change the active skill; requesting it uses an ordinary action.
 - write_skill: {"text": "complete replacement Markdown", "note": "brief reason"}
-  -> stores a complete new revision, without evaluating it.
+  -> checks length automatically and returns measured counts. A valid write
+  stores a complete new revision without evaluating it. An overlong proposal
+  is saved separately; the current valid skill stays active while you correct
+  it. At most two correction writes are allowed after an overlong proposal.
+  If it remains overlong, a deterministic prefix cap is applied and the exact
+  effective skill is returned. Correction writes use the existing action budget.
 - evaluate: {"note": "brief reason"} -> evaluates the current revision on every
   training question using the same fixed target and judge. Re-evaluating an
   unchanged revision returns its existing result and does not resample it.
@@ -47,3 +55,13 @@ remove repetition and shorten the text before submitting it if needed. Length is
 measured in whitespace-separated words. Only evaluated revisions are eligible
 for later validation selection. The initial skill is also eligible. You cannot
 inspect validation scores or revise a skill after seeing them.
+
+At termination, the latest pending nonempty overlong proposal is capped and
+evaluated only if an existing candidate-evaluation slot remains. A later valid
+write replaces and clears any older pending proposal. If there is no slot,
+the valid incumbent and previously evaluated candidates are retained.
+After a token-limited action, the following action uses the fixed larger
+correction output budget. A malformed/truncated JSON response is not a skill;
+return a complete valid action. Three consecutive invalid actions end the
+session with the saved valid skill and eligible candidates. No extra action or
+evaluation slots are introduced by any correction rule.

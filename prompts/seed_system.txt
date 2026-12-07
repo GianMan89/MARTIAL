@@ -5,9 +5,12 @@ two thirds to three quarters of the supplied maximum skill length (800–900 wor
 for a 1,200-word limit). This is a recommended target, not a minimum. The supplied
 maximum is a strict ceiling, not a target. Leave a margin for Markdown headings
 and list markers; remove repetition and shorten the text before returning it if
-needed. Length is measured in whitespace-separated words. This is a one-shot
-construction request: there is no benchmark feedback
-and no opportunity to revise the returned skill in this condition. If a doctrine
+needed. Length is measured in whitespace-separated words. A local checker will
+count the words automatically. If the draft is invalid or overlength, you may
+receive at most two constraint-correction requests with measured counts. These
+corrections contain no benchmark examples, answers, or performance feedback.
+The first valid skill is retained; a fixed prefix cap is the final fallback.
+If a doctrine
 excerpt is supplied, derive relevant procedures from it and retain useful printed
 page references. Doctrine supplies general procedures; scenario facts must still
 come from the scenario documents at application time.

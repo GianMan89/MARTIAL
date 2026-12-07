@@ -3,7 +3,7 @@ message: Please cite MARTIAL, the HEERBench publication repository, and MA-Bench
   and licence terms are documented in docs/SOURCES.md and NOTICE.
 type: software
 title: 'MARTIAL: Military Agent Refinement Through Iterative Assessment and Learning'
-version: 0.3.1
+version: 0.3.2
 date-released: '2026-12-07'
 authors:
 - family-names: Manca
@@ -11,7 +11,7 @@ authors:
 license: MIT
 abstract: MARTIAL studies reusable procedural skills for military command and staff decision support.
   It directly reuses HEERBench C1–C10 independent tasks and pointwise judging, comparing no skills,
-  one-shot and agentically optimized skills with and without doctrine, and direct doctrine access.
+  unoptimized and agentically optimized skills with and without doctrine, and direct doctrine access.
   Includes offline analyses, complete skill histories and expert-review exports.
 keywords:
 - large language models

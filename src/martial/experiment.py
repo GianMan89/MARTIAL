@@ -24,12 +24,17 @@ import yaml
 from . import __version__
 from .data import Dataset, PROJECT_ROOT, STAGES
 from .evaluation import evaluate_cell
+from .length_control import clean_skill, measure_skill, truncate_skill
 from .providers import Completion, LLMClient, read_logs
 from .progress import activity, message
 from .util import (append_jsonl, completion_metadata, json_object, now, read_json,
                    write_json, write_text)
 
 CONDITIONS = ("S0", "S1", "S2", "S3", "S4", "S5")
+LENGTH_POLICY = {"skill_length_policy": "feedback_v1", "skill_repair_attempts": 2,
+                 "skill_repair_max_output_tokens": 8192}
+LENGTH_FINISHES = {"length", "max_tokens", "max_output_tokens"}
+UNUSABLE_FINISHES = {"refusal", "content_filter", "error", "failed", "cancelled", "tool_calls"}
 
 
 def artifact_id(condition: str, optimizer: str | None, repetition: int) -> str:
@@ -71,6 +76,13 @@ def _check_config(config: dict, models: dict, split: dict, dataset: Dataset) -> 
         raise ValueError("pilot_check_enabled must be boolean")
     if config.get("optimizer_protocol", "legacy") not in {"legacy", "v2"}:
         raise ValueError("Unknown optimizer_protocol")
+    if config.get("skill_length_policy", "strict") not in {"strict", "feedback_v1"}:
+        raise ValueError("Unknown skill_length_policy")
+    if config.get("skill_length_policy") == "feedback_v1":
+        if type(config.get("skill_repair_attempts")) is not int or not 0 <= config["skill_repair_attempts"] <= 2:
+            raise ValueError("skill_repair_attempts must be between zero and two")
+        if type(config.get("skill_repair_max_output_tokens")) is not int or config["skill_repair_max_output_tokens"] < 1:
+            raise ValueError("skill_repair_max_output_tokens must be a positive integer")
     if type(config.get("bootstrap")) is not int or config["bootstrap"] < 0:
         raise ValueError("bootstrap must be a nonnegative integer")
     limit = config.get("max_questions_per_case_stage")
@@ -134,6 +146,81 @@ def initialize(study_dir: str | Path, config_path: str | Path,
         "repetition_policy": "Independent API calls; repetition is not a deterministic provider seed.",
     })
     return study_dir
+
+
+def recover_pilot(source: str | Path, destination: str | Path, *,
+                  project_root: Path = PROJECT_ROOT) -> Path:
+    """Copy a seed-only pilot and explicitly adopt bounded constraint repair.
+
+    No inference, data regeneration, or change to the original study. Existing
+    accepted seeds and original construction requests remain byte-identical.
+    This is an integration-pilot migration, not a main-study protocol change.
+    """
+    source, destination = Path(source).resolve(), Path(destination).resolve()
+    if source == destination or destination.is_relative_to(source):
+        raise ValueError("Choose a new recovery directory outside the source study")
+    config = _read_yaml(source / "config.yaml")
+    if config.get("test_enabled") or not config.get("pilot_check_enabled"):
+        raise ValueError("Recovery requires a test-disabled integration pilot")
+    if config.get("skill_length_policy") == "feedback_v1":
+        raise ValueError("This pilot already uses constraint feedback; resume it with run --study instead")
+    if any(p.is_file() for name in ("sessions", "evaluations", "selections")
+           for p in (source / name).rglob("*")) or (source / "test_plan.json").exists():
+        raise ValueError("Recovery is restricted to seed-only pilots: sessions/evaluations/selections have already started")
+    for path in (source / "artifacts").glob("*/artifact.json"):
+        if read_json(path).get("condition") not in {"S0", "S1", "S2", "S5"}:
+            raise ValueError("Recovery is restricted to seed-only pilots")
+    for path in (source / "inputs/prompts", source / "inputs/data", source / "models.yaml",
+                 source / "split.json", source / "manifest.json"):
+        if not path.exists():
+            raise ValueError(f"Source pilot is missing {path.relative_to(source)}")
+    for name in ("optimizer_system.txt", "seed_repair_system.txt"):
+        if not (project_root / "prompts" / name).is_file():
+            raise ValueError(f"Install the complete update: prompts/{name} is missing")
+    if destination.exists() and (not destination.is_dir() or any(destination.iterdir())):
+        raise ValueError("Recovery destination must be new or empty; use run --study to resume an existing recovery")
+    shutil.copytree(source, destination, dirs_exist_ok=True)
+    shutil.copytree(destination / "inputs/prompts", destination / "inputs/legacy_prompts")
+    (destination / "recovery").mkdir(exist_ok=True)
+    shutil.copy2(destination / "config.yaml", destination / "recovery/original_config.yaml")
+    shutil.copy2(destination / "manifest.json", destination / "recovery/original_manifest.json")
+    config.update(LENGTH_POLICY)
+    config["optimizer_protocol"] = "v2"
+    write_text(destination / "config.yaml", yaml.safe_dump(config, sort_keys=False))
+    for name in ("optimizer_system.txt", "seed_repair_system.txt"):
+        shutil.copy2(project_root / "prompts" / name, destination / "inputs/prompts" / name)
+    # Add measurements for preserved successful seeds without touching their
+    # existing skill, artifact metadata or original completion bytes.
+    for path in (destination / "artifacts").glob("*/artifact.json"):
+        artifact = read_json(path)
+        original = path.parent / "construction.json"
+        if artifact.get("condition") not in {"S1", "S2"} or not original.exists():
+            continue
+        record = read_json(original)
+        text = clean_skill(record["output"])
+        check = measure_skill(text, config["max_skill_words"])
+        finish = record.get("completion", {}).get("finish_reason")
+        write_text(path.parent / "construction_drafts/d000.md", text + "\n")
+        effective = (path.parent / "skill.md").read_text(encoding="utf-8")
+        write_json(path.parent / "construction_status.json", {
+            "artifact_id": artifact["artifact_id"], "condition": artifact["condition"],
+            "optimizer": artifact["optimizer"], "repetition": artifact["repetition"],
+            "policy": "feedback_v1", "status": "complete", "preserved_from_source": True,
+            "attempts": [{"attempt": 0, "check": check, "finish_reason": finish, "issue": None,
+                          "output_file": "construction_drafts/d000.md", "completion_file": "construction.json"}],
+            "first_pass_valid": bool(check["within_limit"] and finish not in LENGTH_FINISHES | UNUSABLE_FINISHES),
+            "repair_calls": 0, "accepted_attempt": 0, "normalization": None,
+            "effective_words": len(effective.split()), "effective_skill_file": "skill.md"})
+    provenance = {"source_study": str(source), "recovered_utc": now(), "software_version": __version__,
+                  "policy": LENGTH_POLICY, "preserved": "Original seeds, requests, seed prompt, data, models and logs",
+                  "changed": "Constraint feedback policy, optimizer instructions and seed repair instructions",
+                  "scope": "Integration pilot only; initial requests retain the historical prompt"}
+    write_json(destination / "recovery/provenance.json", provenance)
+    manifest = read_json(destination / "manifest.json")
+    write_json(destination / "manifest.json", {**manifest, "version": __version__,
+                                               "key_root": str(Path(project_root).resolve()),
+                                               "recovery": provenance})
+    return destination
 
 
 class Study:
@@ -231,15 +318,18 @@ class Study:
             raise ValueError(f"Skill must contain 1–{self.config['max_skill_words']} whitespace-separated words")
         return text + "\n"
 
+    def _feedback_enabled(self) -> bool:
+        return self.config.get("skill_length_policy") == "feedback_v1"
+
     def _complete(self, model: str, messages: list[dict], purpose: str,
-                  metadata: dict, mock_text: str) -> Completion:
+                  metadata: dict, mock_text: str, *, max_tokens: int | None = None) -> Completion:
         if not self.mock:
             label = f"{purpose}: {metadata.get('artifact_id', model)}"
             if metadata.get("turn"):
                 label += f" | action {metadata['turn']}"
             with activity(label):
                 return self.client.complete(model, messages, purpose=purpose,
-                                            max_tokens=self.config["optimizer_max_output_tokens"],
+                                            max_tokens=max_tokens or self.config["optimizer_max_output_tokens"],
                                             metadata=metadata)
         result = Completion(text=mock_text, usage={}, cost_usd=0.0,
                             response_id=None, model="MOCK", provider="offline",
@@ -250,8 +340,88 @@ class Study:
             "messages": messages, "response": mock_text})
         return result
 
+    def _seed_with_feedback(self, aid: str, optimizer: str, condition: str,
+                            construction: dict) -> tuple[str, dict]:
+        """Accept the first valid output; repairs receive no benchmark feedback."""
+        directory = self._artifact_path(aid)
+        attempts = []
+        usable = []
+        records = [construction]
+        limit = self.config["max_skill_words"]
+        repair_limit = self.config["skill_repair_attempts"]
+        for number in range(repair_limit + 1):
+            if number:
+                repair_path = directory / "construction_repairs" / f"attempt_{number:02d}.json"
+                if repair_path.exists():
+                    current = read_json(repair_path)
+                else:
+                    previous = attempts[-1]
+                    # The original task contains only the task description and
+                    # optional authorized doctrine, never benchmark questions.
+                    task = "\n\n".join(m["content"] for m in construction.get("messages", [])
+                                        if m.get("role") == "user")
+                    instruction = (f"Constraint correction {number}/{repair_limit}. "
+                        f"Maximum skill length: {limit} whitespace-separated words.\n"
+                        f"Automatic check: {json.dumps(previous, ensure_ascii=False)}\n"
+                        "Return a complete corrected Markdown skill. Do not discuss these checks.\n"
+                        "Original construction task and authorized sources:\n" + task +
+                        "\n\nPrevious returned skill (possibly empty or incomplete):\n<draft>\n" +
+                        str(records[-1].get("output", "")) + "\n</draft>")
+                    messages = [{"role": "system", "content": self.prompt("seed_repair_system.txt")},
+                                {"role": "user", "content": instruction}]
+                    message(f"Correcting {aid}: attempt {number}/{repair_limit}; "
+                            f"{previous['issue']}, {previous['check']['words']} words")
+                    result = self._complete(optimizer, messages, "seed_repair",
+                        {"artifact_id": aid, "repair_attempt": number},
+                        "# MOCK corrected skill\nUse the supplied evidence and answer only the requested analytical stage.\n",
+                        max_tokens=self.config["skill_repair_max_output_tokens"])
+                    current = {"messages": messages, "output": result.text,
+                               "completion": completion_metadata(result), "mock": self.mock,
+                               "created_utc": now(), "repair_attempt": number}
+                    write_json(repair_path, current)
+                records.append(current)
+            current = records[-1]
+            text = clean_skill(current.get("output", ""))
+            finish = current.get("completion", {}).get("finish_reason")
+            check = measure_skill(text, limit)
+            issue = ("unusable_finish" if finish in UNUSABLE_FINISHES else
+                     "empty_output" if not check["nonempty"] else
+                     "output_token_limit" if finish in LENGTH_FINISHES else
+                     "overlength" if not check["within_limit"] else None)
+            draft_file = f"construction_drafts/d{number:03d}.md"
+            write_text(directory / draft_file, text + ("\n" if text else ""))
+            attempts.append({"attempt": number, "check": check, "finish_reason": finish,
+                             "issue": issue, "output_file": draft_file,
+                             "completion_file": "construction.json" if number == 0 else
+                                                f"construction_repairs/attempt_{number:02d}.json"})
+            status = {"artifact_id": aid, "condition": condition, "optimizer": optimizer,
+                      "policy": "feedback_v1", "attempts": attempts, "repair_calls": number,
+                      "first_pass_valid": attempts[0]["issue"] is None,
+                      "status": "checking", "accepted_attempt": None, "normalization": None}
+            write_json(directory / "construction_status.json", status)
+            if check["nonempty"] and finish not in UNUSABLE_FINISHES:
+                usable.append((number, text, finish))
+            if issue is None:
+                status.update(status="complete", accepted_attempt=number, effective_words=check["words"],
+                              effective_skill_file="skill.md")
+                write_json(directory / "construction_status.json", status)
+                return text + "\n", status
+        # Latest usable draft is fixed by chronology, never by a quality score.
+        if usable:
+            number, text, finish = usable[-1]
+            effective, normalization = truncate_skill(text, limit)
+            normalization["provider_truncated"] = finish in LENGTH_FINISHES
+            status.update(status="complete", accepted_attempt=number, normalization=normalization,
+                          effective_words=len(effective.split()), effective_skill_file="skill.md")
+            write_json(directory / "construction_status.json", status)
+            message(f"{aid}: logged final normalization, {len(text.split())} -> {len(effective.split())} words")
+            return effective + "\n", status
+        status.update(status="failed", reason="No nonempty usable skill after the saved correction allowance")
+        write_json(directory / "construction_status.json", status)
+        raise ValueError(status["reason"])
+
     def seed(self, optimizers=None, repetitions=None) -> dict:
-        """Shared baselines plus one S1/S2 skill per optimizer/repetition."""
+        """Shared baselines plus bounded unoptimized S1/S2 construction."""
         combinations = self._combinations(optimizers, repetitions)
         for repetition in sorted({r for _, r in combinations}):
             for condition in self.shared_conditions():
@@ -267,11 +437,15 @@ class Study:
                                         source="direct_doctrine" if condition == "S5" else "baseline", **extra)
         schedule = [(o, r, c) for o, r in combinations for c in ("S1", "S2")]
         random.Random(self.config["order_seed"]).shuffle(schedule)
-        created = []
+        created, failures = [], []
         for optimizer, repetition, condition in schedule:
             aid = artifact_id(condition, optimizer, repetition)
             directory = self._artifact_path(aid)
             if (directory / "artifact.json").exists():
+                continue
+            status_path = directory / "construction_status.json"
+            if self._feedback_enabled() and status_path.exists() and read_json(status_path).get("status") == "failed":
+                failures.append(aid)
                 continue
             task = self.prompt("task_description.txt") + f"\nMaximum skill length: {self.config['max_skill_words']} words.\n"
             if condition == "S2":
@@ -295,17 +469,31 @@ class Study:
                                 "created_utc": now()}
                 write_json(raw_path, construction)
             try:
-                skill = self._skill(construction["output"])
-                finish = construction["completion"]["finish_reason"]
-                if finish in ("length", "max_tokens", "max_output_tokens"):
-                    raise ValueError("One-shot skill was truncated")
+                if self._feedback_enabled():
+                    skill, check = self._seed_with_feedback(aid, optimizer, condition, construction)
+                else:
+                    skill = self._skill(construction["output"])
+                    finish = construction["completion"]["finish_reason"]
+                    if finish in LENGTH_FINISHES:
+                        raise ValueError("One-shot skill was truncated")
             except ValueError as exc:
+                if self._feedback_enabled():
+                    failures.append(aid)
+                    message(f"{aid}: construction unavailable; saved diagnostic: {exc}")
+                    continue
                 raise RuntimeError(f"{aid}: {exc}. Response preserved in construction.json. "
                                    "Do not silently regenerate a one-shot condition; revise the protocol in a new study.") from exc
+            extra = ({"construction_status_file": "construction_status.json",
+                      "repair_calls": check["repair_calls"], "normalization": check["normalization"]}
+                     if self._feedback_enabled() else {})
             self._save_artifact(aid, condition, optimizer, repetition, skill,
-                                source="oneshot", doctrine=condition == "S2",
-                                construction_file="construction.json")
+                                source="unoptimized" if self._feedback_enabled() else "oneshot",
+                                doctrine=condition == "S2", construction_file="construction.json", **extra)
             created.append(aid)
+        if failures:
+            raise RuntimeError("No usable seed for " + ", ".join(failures) +
+                ". All construction attempts and successful seeds are saved. See construction_status.json; "
+                "the bounded allowance is exhausted and is not reset by resuming. No empty skill was substituted.")
         return {"created": created, "mock": self.mock}
 
     def _evaluate(self, artifact: dict, skill: str, phase: str, target: str) -> dict:
@@ -351,6 +539,81 @@ class Study:
                  "created_utc": now(), "mock": self.mock}
         self._save_state(state)
         return state
+
+    def _accept_proposal(self, state: dict, proposal: dict, text: str, *,
+                         normalize: bool = False, trigger: str = "agent") -> dict:
+        directory = self._session_path(state["session_id"])
+        normalization = None
+        if normalize:
+            text, normalization = truncate_skill(text, self.config["max_skill_words"])
+        skill = self._skill(text)
+        current = (directory / f"revisions/r{state['revision']:03d}.md").read_text(encoding="utf-8")
+        changed = skill != current
+        if changed:
+            state["revision"] = proposal["turn"]
+            write_text(directory / f"revisions/r{state['revision']:03d}.md", skill)
+        proposal.update(accepted=True, status="normalized" if normalize else "accepted",
+                        normalization=normalization, effective_revision=state["revision"],
+                        effective_words=len(skill.split()), trigger=trigger)
+        write_json(directory / "proposals" / f"p{proposal['turn']:03d}.json", proposal)
+        state["pending_skill"] = None
+        state["length_rejections"] = 0
+        result = {"revision": state["revision"], "skill_words": len(skill.split()),
+                  "changed": changed, "note": proposal.get("note", ""),
+                  "check": proposal["check"], "normalized": normalize}
+        if normalize:
+            result.update(normalization=normalization, effective_skill=skill,
+                          instruction="The displayed normalized skill is the active skill. Evaluate it within the remaining budget.")
+        return result
+
+    def _write_with_feedback(self, state: dict, text: str, note: str = "") -> dict:
+        """Invalid drafts never displace a valid incumbent before correction."""
+        if state["turn"] < 1:
+            raise ValueError("Skill writes require a numbered agent turn")
+        text = clean_skill(text)
+        directory = self._session_path(state["session_id"])
+        check = measure_skill(text, self.config["max_skill_words"])
+        proposal = {"turn": state["turn"], "purpose": "optimizer_write",
+                    "session_id": state["session_id"], "condition": state["condition"],
+                    "optimizer": state["optimizer"], "check": check, "accepted": False,
+                    "normalization": None, "note": str(note), "status": "checking"}
+        write_text(directory / "proposals" / f"p{state['turn']:03d}.md", text + ("\n" if text else ""))
+        if not check["nonempty"]:
+            proposal["status"] = "empty"
+            write_json(directory / "proposals" / f"p{state['turn']:03d}.json", proposal)
+            return {"tool_error": "The submitted skill is empty; the incumbent is unchanged.", "check": check}
+        if check["within_limit"]:
+            return self._accept_proposal(state, proposal, text)
+        state["length_rejections"] = (state.get("length_rejections") or 0) + 1
+        state["pending_skill"] = {"turn": state["turn"]}
+        if state["length_rejections"] > self.config["skill_repair_attempts"]:
+            return self._accept_proposal(state, proposal, text, normalize=True)
+        proposal["status"] = "needs_revision"
+        write_json(directory / "proposals" / f"p{state['turn']:03d}.json", proposal)
+        return {"tool_error": "Skill is overlength; the valid incumbent is unchanged.",
+                "check": check, "revision": state["revision"],
+                "length_corrections_remaining": self.config["skill_repair_attempts"] - state["length_rejections"] + 1,
+                "instruction": "Shorten this draft and submit a complete write_skill within your remaining action budget. "
+                               "No benchmark feedback is supplied for a rejected draft. The final nonempty proposal "
+                               "may be normalized at termination if an evaluation slot remains."}
+
+    def _finish_pending_skill(self, state: dict) -> None:
+        pending = state.get("pending_skill")
+        if not pending:
+            return
+        directory = self._session_path(state["session_id"])
+        path = directory / "proposals" / f"p{pending['turn']:03d}"
+        proposal = read_json(path.with_suffix(".json"))
+        if len(state["candidates"]) < self.config["max_train_evaluations"]:
+            result = self._accept_proposal(state, proposal, path.with_suffix(".md").read_text(encoding="utf-8"),
+                                           normalize=True, trigger="terminal")
+            state["terminal_constraint_correction"] = result
+            message(f"{state['session_id']}: normalized final proposal to {result['skill_words']} words within the existing evaluation budget")
+        else:
+            proposal.update(status="not_applied_budget_exhausted", trigger="terminal")
+            write_json(path.with_suffix(".json"), proposal)
+            state["pending_skill"] = None
+        self._save_state(state)
 
     def _candidate(self, state: dict, *, trigger: str = "agent") -> dict:
         """Evaluate each saved revision once; interrupted evaluation resumes it."""
@@ -422,7 +685,11 @@ class Study:
             return {"case_id": case, **slice_text(self.dataset.packets[case])}
         if name == "read_skill":
             return {"revision": state["revision"], "text": (directory / f"revisions/r{state['revision']:03d}.md").read_text(encoding="utf-8")}
+        if name == "measure_skill" and self._feedback_enabled():
+            return measure_skill(args["text"], self.config["max_skill_words"])
         if name == "write_skill":
+            if self._feedback_enabled():
+                return self._write_with_feedback(state, args["text"], args.get("note", ""))
             skill = self._skill(args["text"])
             current = (directory / f"revisions/r{state['revision']:03d}.md").read_text(encoding="utf-8")
             if skill == current:
@@ -541,9 +808,12 @@ class Study:
                         self._finish_session(state)
                         break
                     messages = self._trim_history(state["messages"])
+                    output_cap = (self.config["skill_repair_max_output_tokens"]
+                                  if self._feedback_enabled() and state.get("retry_output_limit") else
+                                  self.config["optimizer_max_output_tokens"])
                     response = self._complete(optimizer, messages, "optimizer",
                                               {"artifact_id": sid, "turn": state["turn"] + 1},
-                                              json.dumps(self._mock_action(state)))
+                                              json.dumps(self._mock_action(state)), max_tokens=output_cap)
                     state["turn"] += 1
                     state["messages"].append({"role": "assistant", "content": response.text})
                     state["pending"] = {"response": response.text, "completion": completion_metadata(response),
@@ -556,15 +826,27 @@ class Study:
                 if prior is not None:
                     action, result = prior["action"], prior["result"]
                     state["revision"] = prior["revision_after"]
+                    for key, value in prior.get("constraint_state", {}).items():
+                        state[key] = value
                 else:
                     try:
-                        if pending["completion"].get("finish_reason") in {"length", "max_tokens", "max_output_tokens"}:
+                        state["retry_output_limit"] = False
+                        if pending["completion"].get("finish_reason") in LENGTH_FINISHES:
+                            state["retry_output_limit"] = self._feedback_enabled()
                             raise ValueError("Truncated optimizer response")
                         action = json_object(pending["response"])
                         result = self.act(state, action)
                     except (ValueError, KeyError, TypeError, AttributeError) as exc:
                         action = None
                         result = {"tool_error": str(exc), "instruction": "Choose a valid action and arguments."}
+                    if self._feedback_enabled():
+                        # A broken action envelope gets at most two correction
+                        # turns, all charged to the original action cap. A
+                        # parsed write with count feedback follows its separate
+                        # proposal policy and can still be normalized safely.
+                        state["invalid_action_streak"] = (state.get("invalid_action_streak") or 0) + 1 if action is None else 0
+                        if state["invalid_action_streak"] > self.config["skill_repair_attempts"]:
+                            state["stop_reason"] = "invalid_action_allowance"
                     result["budget"] = self._budget(state)
                     event = {
                         "time_utc": now(), "turn": state["turn"], "action": action,
@@ -574,7 +856,9 @@ class Study:
                         "revision_after": state["revision"],
                         "active_skill_file": f"sessions/{sid}/revisions/r{state['revision']:03d}.md",
                         "evaluated_candidate_ids": [c["candidate_id"] for c in state["candidates"]
-                                                    if c["status"] == "complete"]}
+                                                    if c["status"] == "complete"],
+                        "constraint_state": {key: deepcopy(state.get(key)) for key in
+                            ("pending_skill", "length_rejections", "retry_output_limit", "invalid_action_streak", "stop_reason")}}
                     append_jsonl(transcript, event)
                     logged_turns[state["turn"]] = event
                 message(f"{sid} | action {state['turn']}: {(action or {}).get('action', 'invalid action')} | "
@@ -599,6 +883,8 @@ class Study:
         No extra optimizer call; no validation feedback. The same candidate is
         resumed if the coordinator is interrupted during this evaluation.
         """
+        if self._feedback_enabled():
+            self._finish_pending_skill(state)
         current = next((c for c in state["candidates"] if c["revision"] == state["revision"]), None)
         if (current and current["status"] == "pending") or (
                 current is None and len(state["candidates"]) < self.config["max_train_evaluations"]):
@@ -870,7 +1156,8 @@ class Study:
             test_cost += sum(validation * ((input_tokens + (doctrine_input if aid.startswith("S5_") else 0)) * float(target_rate[target]["input"]) + target_output * float(target_rate[target]["output"])) / 1e6
                              for aid, target in pilot_schedule)
             judge_cost = total * ((input_tokens + target_output + 4000) * float(judge_rate["input"]) + judge_output * float(judge_rate["output"])) / 1e6
-            optimizer_cost = sum(2 * reps * (cfg["max_optimizer_turns"] + 1) *
+            optimizer_cost = sum(2 * reps * (cfg["max_optimizer_turns"] + 1 +
+                                  (cfg["skill_repair_attempts"] if self._feedback_enabled() else 0)) *
                                  (30000 * float(rates(o)["input"]) + optimizer_output * float(rates(o)["output"])) / 1e6
                                  for o in cfg["optimizers"])
             scenarios.append({"label": label, "target_output_tokens_assumed": target_output,
@@ -880,7 +1167,11 @@ class Study:
                               "target_input_tokens_assumed": round(input_tokens),
                               "direct_doctrine_additional_input_tokens_assumed": round(doctrine_input),
                               "uncached_no_retry_usd": round(development_cost + test_cost + judge_cost + optimizer_cost, 2)})
-        return {"sessions": sessions, "one_shot_calls": 2 * n_opt * reps,
+        initial_seed_calls = 2 * n_opt * reps
+        max_seed_repair_calls = initial_seed_calls * (cfg["skill_repair_attempts"] if self._feedback_enabled() else 0)
+        result = {"sessions": sessions, "initial_seed_calls": initial_seed_calls,
+                "max_seed_repair_calls": max_seed_repair_calls,
+                "max_seed_calls_including_repairs": initial_seed_calls + max_seed_repair_calls,
                 "max_optimizer_calls": sessions * cfg["max_optimizer_turns"],
                 "max_train_answers": train_answers, "max_validation_answers": validation_answers,
                 "nominal_test_cells": cells, "max_test_answers": test_answers,
@@ -894,7 +1185,11 @@ class Study:
                                 "Historical configured prices; all input uncached; one judge attempt; no transport retries.",
                                 "Every session reaches its evaluation/action cap; identical selected seeds can reduce test calls.",
                                 "Output/reasoning lengths are assumptions, not measurements or budget guarantees.",
+                                "Construction corrections are included at their maximum call count; optimizer corrections use the existing action cap.",
                                 "No batch discount is assumed. Use pilot logs and costs before choosing a spending limit."]}
+        if not self._feedback_enabled():
+            result["one_shot_calls"] = initial_seed_calls
+        return result
 
 
 def demo(output: str | Path) -> dict:
