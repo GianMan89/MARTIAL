@@ -1,0 +1,52 @@
+cff-version: 1.2.0
+message: Please cite MARTIAL, the HEERBench publication repository, and MA-Bench. Separate source
+  and licence terms are documented in docs/SOURCES.md and NOTICE.
+type: software
+title: 'MARTIAL: Military Agent Refinement Through Iterative Assessment and Learning'
+version: 0.3.0
+date-released: '2026-12-07'
+authors:
+- family-names: Manca
+  given-names: Gianluca
+license: MIT
+abstract: MARTIAL studies reusable procedural skills for military command and staff decision support.
+  It directly reuses HEERBench C1–C10 independent tasks and pointwise judging, comparing no skills,
+  one-shot and agentically optimized skills with and without doctrine, and direct doctrine access.
+  Includes offline analyses, complete skill histories and expert-review exports.
+keywords:
+- large language models
+- agent skills
+- military staff decision support
+- benchmark evaluation
+- procedural knowledge
+references:
+- type: software
+  title: 'HEERBench: Harness for Evaluating Evidence-grounded Reasoning'
+  authors:
+  - family-names: Manca
+    given-names: Gianluca
+  - family-names: Birckholtz
+    given-names: Marcus
+  version: 1.1.0
+  url: https://github.com/GianMan89/HEERBench
+- type: generic
+  title: 'MA-Bench: Measuring Operational Planning in Language Models'
+  authors:
+  - family-names: Lafuente-Mercado
+    given-names: Rodney
+  - family-names: Sincero
+    given-names: Robert
+  - family-names: Sage
+    given-names: Phil
+  - family-names: Xue
+    given-names: Yuan
+  year: 2026
+  doi: 10.48550/arXiv.2610.19138
+  url: https://arxiv.org/abs/2610.19138
+- type: report
+  title: 'Joint Publication 5-0: Joint Planning'
+  authors:
+  - name: Joint Chiefs of Staff
+  year: 2020
+  date-published: 2020-12-01
+  url: https://web.archive.org/web/20220715183645id_/https://www.jcs.mil/Portals/36/Documents/Doctrine/pubs/jp5_0.pdf

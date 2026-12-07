@@ -1,0 +1,24 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "martial"
+version = "0.3.0"
+description = "MARTIAL: Military Agent Refinement Through Iterative Assessment and Learning"
+readme = "README.md"
+requires-python = ">=3.11"
+license = {text = "MIT; bundled data and third-party materials have separate licenses"}
+authors = [{name = "Gianluca Manca"}]
+dependencies = ["httpx>=0.28,<0.29", "PyYAML>=6,<7"]
+
+[project.optional-dependencies]
+plots = ["matplotlib>=3.8,<4"]
+doctrine = ["pypdf>=6,<7"]
+
+[project.scripts]
+martial = "martial.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+

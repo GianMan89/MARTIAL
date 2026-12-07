@@ -1,0 +1,172 @@
+{
+  "train": [
+    "C1",
+    "C4",
+    "C5",
+    "C8"
+  ],
+  "validation": [
+    "C3",
+    "C6"
+  ],
+  "test": [
+    "C2",
+    "C7",
+    "C9",
+    "C10"
+  ],
+  "selection": {
+    "basis": "Scenario metadata only; no model outputs, judge results or performance scores were used.",
+    "method": "Exhaustive 4/2/4 scenario assignment, minimizing summed squared relative deviations of A, B, F counts and packet character totals from 40%/20%/40% corpus proportions. Equivalent train/test orientations are resolved by placing C1 in training.",
+    "features": [
+      "A task count",
+      "B task count",
+      "F task count",
+      "scenario packet character count"
+    ],
+    "counts": {
+      "train": {
+        "scenarios": 4,
+        "questions": 199,
+        "stages": {
+          "A": 71,
+          "B": 61,
+          "F": 67
+        },
+        "packet_characters": 551127
+      },
+      "validation": {
+        "scenarios": 2,
+        "questions": 99,
+        "stages": {
+          "A": 32,
+          "B": 30,
+          "F": 37
+        },
+        "packet_characters": 264023
+      },
+      "test": {
+        "scenarios": 4,
+        "questions": 190,
+        "stages": {
+          "A": 72,
+          "B": 56,
+          "F": 62
+        },
+        "packet_characters": 556275
+      }
+    }
+  },
+  "scenario_metadata": [
+    {
+      "case_id": "C1",
+      "questions": 25,
+      "stages": {
+        "A": 11,
+        "B": 7,
+        "F": 7
+      },
+      "packet_characters": 133879,
+      "packet_words": 18698
+    },
+    {
+      "case_id": "C2",
+      "questions": 29,
+      "stages": {
+        "A": 9,
+        "B": 8,
+        "F": 12
+      },
+      "packet_characters": 69758,
+      "packet_words": 9586
+    },
+    {
+      "case_id": "C3",
+      "questions": 37,
+      "stages": {
+        "A": 12,
+        "B": 10,
+        "F": 15
+      },
+      "packet_characters": 35227,
+      "packet_words": 5046
+    },
+    {
+      "case_id": "C4",
+      "questions": 61,
+      "stages": {
+        "A": 21,
+        "B": 19,
+        "F": 21
+      },
+      "packet_characters": 181122,
+      "packet_words": 27560
+    },
+    {
+      "case_id": "C5",
+      "questions": 58,
+      "stages": {
+        "A": 21,
+        "B": 17,
+        "F": 20
+      },
+      "packet_characters": 79822,
+      "packet_words": 11959
+    },
+    {
+      "case_id": "C6",
+      "questions": 62,
+      "stages": {
+        "A": 20,
+        "B": 20,
+        "F": 22
+      },
+      "packet_characters": 228796,
+      "packet_words": 32705
+    },
+    {
+      "case_id": "C7",
+      "questions": 78,
+      "stages": {
+        "A": 26,
+        "B": 26,
+        "F": 26
+      },
+      "packet_characters": 242179,
+      "packet_words": 36425
+    },
+    {
+      "case_id": "C8",
+      "questions": 55,
+      "stages": {
+        "A": 18,
+        "B": 18,
+        "F": 19
+      },
+      "packet_characters": 156304,
+      "packet_words": 21673
+    },
+    {
+      "case_id": "C9",
+      "questions": 36,
+      "stages": {
+        "A": 16,
+        "B": 10,
+        "F": 10
+      },
+      "packet_characters": 150843,
+      "packet_words": 21439
+    },
+    {
+      "case_id": "C10",
+      "questions": 47,
+      "stages": {
+        "A": 21,
+        "B": 12,
+        "F": 14
+      },
+      "packet_characters": 93495,
+      "packet_words": 13108
+    }
+  ]
+}

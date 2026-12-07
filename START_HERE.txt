@@ -1,0 +1,58 @@
+MARTIAL 0.3.0
+Military Agent Refinement Through Iterative Assessment and Learning
+
+WINDOWS: Open PowerShell in the extracted MARTIAL folder.
+Python 3.11 or later is required. Use -3.12 below if that is your version.
+
+1. INSTALL
+
+py -3.11 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -e ".[plots]"
+
+2. CHECK OFFLINE — NO KEYS OR MODEL CALLS
+
+.\.venv\Scripts\python.exe -m martial demo --out runs/demo
+
+The demo uses explicitly marked MOCK responses. It tests the workflow and does
+not generate measured model-performance results.
+
+3. ADD API KEYS
+
+New-Item -ItemType Directory -Force .\secrets | Out-Null
+notepad.exe .\secrets\openrouter.key
+notepad.exe .\secrets\openai.key
+
+Save each key as one line without quotation marks. The filenames must end in
+.key, not .key.txt. OpenRouter serves the three generator/optimizer/target
+profiles; OpenAI serves the sole GPT-6 Luna judge.
+
+4. RUN THE PAID PILOT
+
+.\.venv\Scripts\python.exe -m martial run --study runs/pilot --config configs/pilot.yaml --concurrency 2
+
+This runs the small construction, optimization and validation workflow, then
+writes reports and an expert-review packet. The test partition stays closed.
+
+5. RUN THE FULL PAID STUDY
+
+.\.venv\Scripts\python.exe -m martial run --study runs/ml4d --config configs/study.yaml --concurrency 4
+
+This also evaluates the frozen skills and direct-doctrine baseline on test.
+Review settings before the first run. Add --dry-run to initialize and inspect
+the planned workload without making model calls.
+
+6. RESUME AND INSPECT
+
+.\.venv\Scripts\python.exe -m martial run --study runs/ml4d --concurrency 4
+.\.venv\Scripts\python.exe -m martial status --study runs/ml4d
+.\.venv\Scripts\python.exe -m martial costs --study runs/ml4d
+Invoke-Item .\runs\ml4d\reports
+Invoke-Item .\runs\ml4d\expert_review
+
+Rerunning uses saved inputs and completed work. Existing expert-review packets
+are preserved. For a later snapshot, use:
+
+.\.venv\Scripts\python.exe -m martial expert-review --study runs/ml4d --out reviews/ml4d_v2
+
+Only share the reviewers subfolder with assessors; keep analyst metadata separate.
+Read docs/WINDOWS.md for the complete command guide, including legacy studies.

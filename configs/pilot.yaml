@@ -1,0 +1,29 @@
+# Small paid integration pilot; held-out test evaluation is disabled.
+name: ml4d_pilot
+data_dir: data/heerbench
+split_file: data/split.json
+models_file: configs/models.yaml
+doctrine_file: data/doctrine/pages.json
+optimizers: [deepseek_v4_flash]
+targets: [deepseek_v4_flash]
+training_target: deepseek_v4_flash
+judge: gpt6_luna_judge
+repetitions: 1
+max_train_evaluations: 2
+max_optimizer_turns: 16
+max_skill_words: 1200
+optimizer_max_output_tokens: 4096
+max_optimizer_history_chars: 180000
+max_tool_text_chars: 12000
+judge_attempts: 3
+judge_attempt_scope: total
+direct_doctrine_baseline: true
+http_retries: 2
+request_timeout_seconds: 180
+concurrency: 3
+order_seed: 20261203
+bootstrap: 2000
+max_questions_per_case_stage: 1
+test_enabled: false
+mock: false
+

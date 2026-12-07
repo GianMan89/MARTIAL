@@ -1,0 +1,10 @@
+# Direct dependency versions used for offline verification on Python 3.12.
+# Optional: pip install -r requirements-tested.txt, then pip install -e .
+# These pins are for reuse, not content hashes or an integrity mechanism.
+httpx==0.28.1
+PyYAML==6.0.3
+matplotlib==3.10.8
+numpy==2.3.5
+# pypdf is needed only to recreate the already bundled doctrine text.
+pypdf==6.21.4
+

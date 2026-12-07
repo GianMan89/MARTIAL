@@ -1,0 +1,141 @@
+# MARTIAL
+
+**Military Agent Refinement Through Iterative Assessment and Learning**
+
+MARTIAL studies whether reusable procedural skills improve large language model
+(LLM) performance in military command and staff decision support. An optimizer
+agent constructs and revises a text skill using benchmark feedback, with or
+without a fixed public doctrine excerpt. Selected skills are evaluated on
+unseen scenarios and transferred to other target models.
+
+The study directly reuses the task data, prompt construction and pointwise
+judging components of [HEERBench](https://github.com/GianMan89/HEERBench).
+It uses **488 Identify–Assess–Conclude questions from C1–C10 under independent
+task execution (E1)**. The required data, prompts, model profiles, doctrine and
+reference documents are bundled; no separate HEERBench installation is needed.
+
+## Quick start
+
+Python **3.11 or later** is required. In Windows PowerShell, from the extracted
+`MARTIAL` directory:
+
+```powershell
+# Create an environment; use -3.12 instead if that is your installed version.
+py -3.11 -m venv .venv
+# Install the runner and optional PNG/PDF plotting support.
+.\.venv\Scripts\python.exe -m pip install -e ".[plots]"
+# Check the complete workflow with mock responses and no API calls.
+.\.venv\Scripts\python.exe -m martial demo --out runs/demo
+```
+
+Put your OpenRouter key in `secrets/openrouter.key` and your OpenAI key in
+`secrets/openai.key`, each as one line. The [Windows guide](docs/WINDOWS.md)
+explains extraction, key setup and the commands below.
+
+```powershell
+# Run the small paid pilot, including reports and the skill-review packet.
+.\.venv\Scripts\python.exe -m martial run --study runs/pilot --config configs/pilot.yaml --concurrency 2
+# Run the full study after checking the pilot.
+.\.venv\Scripts\python.exe -m martial run --study runs/ml4d --config configs/study.yaml --concurrency 4
+```
+
+`run` initializes a new study, checks its configuration and credentials, constructs
+skills, optimizes them, selects checkpoints and evaluates the test set when enabled.
+It then generates the reports and an expert-review packet. The pilot keeps the
+test partition closed. Progress is printed during execution. Repeat `run --study
+runs/ml4d` to resume using its saved inputs. Add `--dry-run` to prepare and inspect
+a study without model calls. Existing expert-review packets are preserved.
+
+## Experimental conditions
+
+| Condition | Construction and adaptation | Target-model context |
+|---|---|---|
+| S0 | No skill | Scenario and current question |
+| S1 | One-shot skill from the task description | S0 plus the generated skill |
+| S2 | One-shot skill from the task description and doctrine | S0 plus the generated skill |
+| S3 | Starts from the exact S1 skill; agentic optimization using training feedback | S0 plus the selected skill |
+| S4 | Starts from the exact S2 skill; agentic optimization using training feedback and doctrine access | S0 plus the selected skill |
+| S5 | Direct doctrine baseline; no generated skill | S0 plus the complete fixed doctrine excerpt |
+
+S2, S4 and S5 use the same **22-page excerpt of JP 5-0: Joint Planning
+(1 December 2020), printed III-11–III-32**. The full source PDF is included for
+reference. The experiment supplies only the declared excerpt. S5 tests direct
+access to that information at inference time; it is not a retrieval-augmented
+system or a full-manual condition.
+
+The optimizer chooses actions through an explicit tool interface. It may inspect
+training material, review feedback, write revisions, request evaluation and stop.
+The full study permits ten training evaluations per session, including the seed.
+Validation begins after all sessions finish. It selects among evaluated candidates;
+validation and test feedback do not return to the optimizer.
+
+## Dataset and model roles
+
+| Partition | Scenarios | Questions | A: Identify | B: Assess | F: Conclude |
+|---|---|---:|---:|---:|---:|
+| Training | C1, C4, C5, C8 | 199 | 71 | 61 | 67 |
+| Validation | C3, C6 | 99 | 32 | 30 | 37 |
+| Test | C2, C7, C9, C10 | 190 | 72 | 56 | 62 |
+
+Whole scenarios are separated before construction. The letters A, B and F follow
+*Ansprechen–Beurteilen–Folgern*. This is the HEERBench adaptation of MA-Bench,
+not the original complete mission-analysis brief task. The German C11 scenario
+and Unterrichtsmappe Taktik are outside this study.
+
+DeepSeek V4 Flash, Qwen 3.5 9B and Gemma 4 31B are the three skill generators and
+optimizers. **DeepSeek V4 Flash is the shared training and validation target**;
+all three models are final-test targets. The main study uses three repetitions.
+Exact profiles, routes and output budgets are in [configs/models.yaml](configs/models.yaml).
+The six conditions produce **126 nominal final-test cells and 23,940 planned
+answer records**, before documented reuse and incomplete responses.
+
+## Judging and results
+
+**GPT-6 Luna is the sole judge**, using the HEERBench prompt, medium reasoning
+and a 16,384-token output budget. Each request includes the candidate answer,
+complete scenario information, references and applicable criteria, with model
+and condition identities omitted. The bundled HEERBench code validates criterion
+coverage and evidence before calculating scores. Prior expert-comparison evidence
+is described in the [judging section of the protocol](docs/PROTOCOL.md#judging);
+it is not a new validation of MARTIAL outputs.
+
+- **Criterion fulfilment:** proportion of required positive criteria satisfied.
+- **Complete-answer success:** all positive criteria satisfied and no applicable error.
+- **Source fidelity:** proportion of scorable answers without a source-fidelity error.
+
+Reports keep A, B and F separate, average questions within scenarios and weight
+scenarios equally. Scoring coverage and missing observations remain explicit.
+Additional analyses cover optimization trajectories and costs, repairs and
+regressions, newly introduced errors, negative transfer, the doctrine–optimization
+interaction, and textual skill evolution.
+
+Every saved skill revision is retained, including unevaluated drafts. The review
+packet contains complete texts, blank ratings for readability and military
+content, and a separate index linking texts to conditions and iterations.
+Automatic text counts do not establish human comprehensibility or useful
+information density.
+
+## Documentation
+
+| Guide | Contents |
+|---|---|
+| [Windows quick start](docs/WINDOWS.md) | Keys, pilot, full study, progress and resumption |
+| [Protocol](docs/PROTOCOL.md) | Conditions, split, optimization, selection and judging |
+| [Outputs](docs/OUTPUTS.md) | Saved inputs, answers, API records and reports |
+| [Analysis](docs/ANALYSIS.md) | Paired effects, trajectories, error transitions and uncertainty |
+| [Expert review](docs/EXPERT_REVIEW.md) | Complete skill histories and proposed human-rating procedure |
+| [Sources](docs/SOURCES.md) | Reused HEERBench components, benchmark, doctrine and reference paper |
+| [Verification](docs/VERIFICATION.md) | Offline checks and their scope |
+| [Changes](docs/CHANGELOG.md) | Release history and earlier-study compatibility |
+
+## Citation and licences
+
+Cite this software using [CITATION.cff](CITATION.cff), the publication repository
+[HEERBench](https://github.com/GianMan89/HEERBench), and the original
+[MA-Bench publication](https://arxiv.org/abs/2610.19138). The benchmark software
+can be cited independently of its accompanying manuscript.
+
+MARTIAL and the reused HEERBench software are MIT licensed. MA-derived data and
+annotations are CC BY 4.0. The public US doctrine and the accompanying author-provided
+[HEERBench paper](docs/references/HEERBench_paper.pdf) retain their own attribution
+and rights. See [NOTICE](NOTICE) and [sources](docs/SOURCES.md).

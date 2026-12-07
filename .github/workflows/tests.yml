@@ -1,0 +1,29 @@
+name: Offline tests
+
+on: [push, pull_request, workflow_dispatch]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        python: ['3.11', '3.12']
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Install editable checkout
+        run: python -m pip install -e ".[plots]"
+      - name: Test without API credentials
+        run: python -m unittest discover -s tests -v
+      - name: Exercise offline CLI
+        run: python -m martial demo --out runs/ci_demo
+      - name: Resume workflow and produce automatic reports and review pack
+        run: python -m martial run --study runs/ci_demo
+      - name: Export all skill versions for expert review
+        run: python -m martial expert-review --study runs/ci_demo --out reviews/ci_demo

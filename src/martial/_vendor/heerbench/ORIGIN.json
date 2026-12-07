@@ -1,0 +1,20 @@
+{
+  "repository": "https://github.com/GianMan89/HEERBench",
+  "revision": "3f5c41eb51a305c511a6c835b8ef1ba3b238dcdb",
+  "retrieved_date": "2026-12-07",
+  "unchanged_modules": [
+    "__init__.py",
+    "dataset.py",
+    "judge.py",
+    "util.py",
+    "prompts.py"
+  ],
+  "extracted_definition": {
+    "source": "src/heerbench/providers/base.py",
+    "definition": "GenerationRequest",
+    "destination": "providers/__init__.py"
+  },
+  "scope": "Dataset loading and source assembly, E1 generation prompts, pointwise judge requests, verdict validation and score computation. No HEERBench runner or provider implementation is required.",
+  "licence": "MIT; see LICENSE",
+  "notes": "Source revision records provenance. MARTIAL does not require content-addressed data storage or fingerprint validation. The unchanged upstream judge retains its internal request-consistency check."
+}

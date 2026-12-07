@@ -1,0 +1,49 @@
+{
+  "benchmark": "HEERBench: Harness for Evaluating Evidence-grounded Reasoning",
+  "repository": "https://github.com/GianMan89/HEERBench",
+  "software_version": "1.1.0",
+  "dataset_version": "1.0.0",
+  "revision": "3f5c41eb51a305c511a6c835b8ef1ba3b238dcdb",
+  "retrieved_date": "2026-12-07",
+  "upstream_directory": "data/heerbench_v1",
+  "included_cases": [
+    "C1",
+    "C2",
+    "C3",
+    "C4",
+    "C5",
+    "C6",
+    "C7",
+    "C8",
+    "C9",
+    "C10"
+  ],
+  "questions": 488,
+  "selection": "Retain complete JSONL records for C1–C10 in upstream order, plus their original packets. Exact retained record text is copied; C11 is excluded. Chain metadata is supplied for provenance, but MARTIAL runs independent E1 tasks.",
+  "records": {
+    "reference/acceptable_alternatives.jsonl": 540,
+    "reference/chain_memberships.jsonl": 598,
+    "reference/chains.jsonl": 150,
+    "reference/criteria.jsonl": 2242,
+    "reference/dependencies.jsonl": 313,
+    "reference/error_checks.jsonl": 492,
+    "reference/item_ledger.jsonl": 1257,
+    "reference/local_error_conditions.jsonl": 1142,
+    "reference/questions.jsonl": 488,
+    "reference/sources.jsonl": 1232,
+    "provenance/cases.jsonl": 10,
+    "provenance/documents.jsonl": 112,
+    "provenance/rubric_items.jsonl": 1257,
+    "model_input/questions.jsonl": 488
+  },
+  "ma_bench": {
+    "title": "MA-Bench: Measuring Operational Planning in Language Models",
+    "doi": "10.48550/arXiv.2610.19138",
+    "licence": "CC BY 4.0"
+  },
+  "licence_files": [
+    "LICENSE_HEERBench.txt",
+    "LICENSE_DATA.md",
+    "provenance/MA_Bench_README.md"
+  ]
+}

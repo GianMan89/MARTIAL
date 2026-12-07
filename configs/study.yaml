@@ -1,0 +1,29 @@
+# Change scientific settings before init; each study keeps its own plain copies.
+name: ml4d_main
+data_dir: data/heerbench
+split_file: data/split.json
+models_file: configs/models.yaml
+doctrine_file: data/doctrine/pages.json
+optimizers: [deepseek_v4_flash, qwen35_9b, gemma4_31b]
+targets: [deepseek_v4_flash, qwen35_9b, gemma4_31b]
+training_target: deepseek_v4_flash
+judge: gpt6_luna_judge
+repetitions: 3
+max_train_evaluations: 10  # Includes the exact S1/S2 starting skill.
+max_optimizer_turns: 60
+max_skill_words: 1200
+optimizer_max_output_tokens: 4096
+max_optimizer_history_chars: 180000
+max_tool_text_chars: 12000
+judge_attempts: 3
+judge_attempt_scope: total  # HEERBench: at most three persisted judgement attempts.
+direct_doctrine_baseline: true  # S5 shares the exact S2/S4 excerpt, without a skill.
+http_retries: 2  # Two retries = at most three HTTP attempts.
+request_timeout_seconds: 180
+concurrency: 10
+order_seed: 20261203  # Shuffles execution order, not a claim of deterministic LLM output.
+bootstrap: 2000
+max_questions_per_case_stage: null
+test_enabled: true
+mock: false
+

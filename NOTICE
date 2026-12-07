@@ -1,0 +1,69 @@
+MARTIAL 0.3.0 — source and licence notice
+Release date: 2026-12-07
+
+MARTIAL SOFTWARE
+
+Copyright (c) 2026 Gianluca Manca.
+Military Agent Refinement Through Iterative Assessment and Learning.
+New MARTIAL code is distributed under the MIT License in LICENSE.
+
+REUSED HEERBENCH SOFTWARE
+
+HEERBench: Harness for Evaluating Evidence-grounded Reasoning, version 1.1.0.
+Publication repository: https://github.com/GianMan89/HEERBench
+Copyright (c) 2026 HEERBench contributors; MIT License.
+The retained source revision is recorded in
+src/martial/_vendor/heerbench/ORIGIN.json.
+
+The upstream dataset, prompt, judge and utility modules are directly reused in
+src/martial/_vendor/heerbench/. They implement source assembly, E1 prompt
+construction, pointwise judge requests, validation and deterministic scoring.
+The original licence is retained in that directory and in
+data/heerbench/LICENSE_HEERBench.txt. MARTIAL supplies the skill experiment and
+plain-file orchestration around these components.
+
+BENCHMARK DATA
+
+HEERBench dataset 1.0.0, selected C1–C10 subset, 488 questions.
+Primary upstream: https://github.com/GianMan89/HEERBench
+Selection and source revision: data/heerbench/ORIGIN.json.
+
+Underlying MA-Bench source authors: Rodney Lafuente-Mercado, Robert Sincero,
+Phil Sage and Yuan Xue. MA-Bench: Measuring Operational Planning in Language
+Models (2026), https://doi.org/10.48550/arXiv.2610.19138.
+Original source release v1.0.0, Creative Commons Attribution 4.0 International:
+https://creativecommons.org/licenses/by/4.0/legalcode
+
+MA-derived HEERBench annotations are attributed derivative benchmark material
+under CC BY 4.0. Original source text and retained question, criterion, error and
+source identifiers are preserved. See data/heerbench/LICENSE_DATA.md and
+provenance/MA_Bench_README.md within that directory. Cite HEERBench and MA-Bench.
+Selecting the public subset is not new expert annotation or validation and does
+not imply endorsement by the source authors. C11 is not bundled.
+
+PUBLIC DOCTRINE
+
+Joint Chiefs of Staff, Joint Publication 5-0: Joint Planning, 1 December 2020.
+Publisher: https://www.jcs.mil/Portals/36/Documents/Doctrine/pubs/jp5_0.pdf
+Historical source retrieved 2026-12-03:
+https://web.archive.org/web/20220715183645id_/https://www.jcs.mil/Portals/36/Documents/Doctrine/pubs/jp5_0.pdf
+
+The unchanged public US Government publication is included for source inspection.
+Only printed III-11–III-32 (PDF89–110) is supplied as study context. The source
+publication, official insignia and any separately credited material are not
+relicensed under MIT or CC BY. The original notices remain. The original
+Unterrichtsmappe Taktik is not distributed.
+
+REFERENCE MANUSCRIPT
+
+The author-provided HEERBench manuscript is retained unchanged at
+docs/references/HEERBench_paper.pdf. Authors: Gianluca Manca, Marcus Birckholtz,
+Marc-Andre Walther, Alexander Stühmer and Oliver Rose. It is a reference asset,
+retains its authors' rights and is not covered by this repository's MIT or CC BY
+licences. Inclusion does not assert manuscript acceptance or publication.
+
+SERVICES AND RESULTS
+
+Model weights and external services are not redistributed. Their provider terms
+remain applicable. Software tests and mock outputs do not establish experimental
+performance or human validation. See docs/SOURCES.md for source details.

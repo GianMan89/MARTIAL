@@ -1,0 +1,209 @@
+# Running MARTIAL on Windows
+
+Use PowerShell and Python **3.11 or later**. Commands call the virtual environment's
+interpreter directly; activation and execution-policy changes are unnecessary.
+Keep the source, configuration and data directories together.
+
+## 1. Extract and install
+
+Assuming the ZIP is in Downloads:
+
+```powershell
+# Create a research directory.
+New-Item -ItemType Directory -Force "$env:USERPROFILE\Research" | Out-Null
+# Extract the archive, which contains a MARTIAL subdirectory.
+Expand-Archive "$env:USERPROFILE\Downloads\MARTIAL_v0.3.0.zip" -DestinationPath "$env:USERPROFILE\Research"
+# Enter the repository.
+Set-Location "$env:USERPROFILE\Research\MARTIAL"
+# Create an isolated environment; use -3.12 if that is your installed version.
+py -3.11 -m venv .venv
+# Install MARTIAL and optional PNG/PDF plotting support.
+.\.venv\Scripts\python.exe -m pip install -e ".[plots]"
+```
+
+Choose a fresh extraction directory if `MARTIAL` already exists. All following
+commands run from the project directory. The dataset, prompts, doctrine excerpt,
+source PDF and HEERBench reference paper are included. No additional benchmark
+installation or PDF extraction is required.
+
+## 2. Check the workflow offline
+
+```powershell
+# Run construction, optimization, selection, testing and reports with mock responses.
+.\.venv\Scripts\python.exe -m martial demo --out runs/demo
+# Run the offline test suite.
+.\.venv\Scripts\python.exe -m unittest discover -s tests -v
+# Open the demonstration report directory.
+Invoke-Item .\runs\demo\reports
+```
+
+No API key is required. MOCK answers and judgements test software operation;
+they are not empirical results. Their judgements are intentionally unscorable,
+so the reports do not invent performance values or performance plots.
+
+## 3. Store the API keys
+
+```powershell
+# Create the credentials directory.
+New-Item -ItemType Directory -Force .\secrets | Out-Null
+# Open the OpenRouter key file for DeepSeek, Qwen and Gemma.
+notepad.exe .\secrets\openrouter.key
+# Open the OpenAI key file for the GPT-6 Luna judge.
+notepad.exe .\secrets\openai.key
+```
+
+Paste each key as **one line without quotation marks**, then save it with the
+exact `.key` extension, not `.key.txt`. Keys are excluded from Git, study input
+copies and source-release ZIPs. The client also accepts `OPENROUTER_API_KEY` and
+`OPENAI_API_KEY` environment variables; a configured nonempty key file takes
+precedence. Do not put key values into YAML or command-line arguments.
+
+## 4. Run the small paid pilot
+
+The pilot uses one DeepSeek generator/optimizer/target and the Luna judge, one
+repetition, and at most two training evaluations per session, including the seed.
+It selects one question per scenario and analytical category. **Test evaluation
+is disabled.** One command performs the complete permitted workflow:
+
+```powershell
+# Run the pilot and create its reports and expert-review packet; makes paid API calls.
+.\.venv\Scripts\python.exe -m martial run --study runs/pilot --config configs/pilot.yaml --concurrency 2
+```
+
+To inspect configuration, credentials and estimated workload first:
+
+```powershell
+# Prepare the pilot and display checks/estimates without model calls.
+.\.venv\Scripts\python.exe -m martial run --study runs/pilot_check --config configs/pilot.yaml --dry-run
+# Continue that same prepared pilot; makes paid API calls.
+.\.venv\Scripts\python.exe -m martial run --study runs/pilot_check --concurrency 2
+```
+
+These examples are alternatives; a second pilot is unnecessary if the first
+succeeds. A local check establishes key presence, not account authentication or
+remaining credit. Estimates are not spending caps or provider invoices.
+
+The default pilot exercises DeepSeek and Luna only. To check Qwen and Gemma as
+skill generators/optimizers, set `optimizers: [deepseek_v4_flash, qwen35_9b,
+gemma4_31b]` in `configs/pilot.yaml` **before** creating a new study. The shared
+training and validation target remains DeepSeek.
+
+## 5. Run the full study
+
+Review scientific settings before the first run:
+
+```powershell
+# Inspect the split-related paths, repetitions and optimization budgets.
+notepad.exe .\configs\study.yaml
+# Inspect exact model IDs, routes, output budgets and dated fallback prices.
+notepad.exe .\configs\models.yaml
+# Run the complete main study; makes paid API calls.
+.\.venv\Scripts\python.exe -m martial run --study runs/ml4d --config configs/study.yaml --concurrency 4
+```
+
+For a new study, `run` saves the inputs, checks local readiness, constructs S1/S2,
+optimizes S3/S4, selects checkpoints on validation, evaluates S0–S5 on test,
+and creates all reports and an expert-review packet. S5 supplies the same fixed
+doctrine excerpt directly to the target and requires no skill-generation call.
+Progress identifies the current phase and completed work.
+
+The full design has three optimizers, three target models and three repetitions.
+Its upper workload is 35,820 training, 17,820 validation and 23,940 test target
+answers, **77,580 in total before early stopping and reuse**. Judge and optimizer
+calls are additional. Actual usage depends on stopping, response lengths,
+caching, retries and reuse.
+
+`--concurrency` changes simultaneous requests, not the scientific protocol or
+provider billing class. Use one CLI process per study directory. Project config
+edits do not change an existing study's saved copies.
+
+## 6. Resume and inspect
+
+```powershell
+# Resume with the saved configuration, retaining completed work.
+.\.venv\Scripts\python.exe -m martial run --study runs/ml4d --concurrency 4
+# Display saved progress and coverage.
+.\.venv\Scripts\python.exe -m martial status --study runs/ml4d
+# Summarize known, estimated and unavailable cost accounting.
+.\.venv\Scripts\python.exe -m martial costs --study runs/ml4d
+# Open reports containing all performance and skill analyses.
+Invoke-Item .\runs\ml4d\reports
+# Open the automatically created skill-review packet.
+Invoke-Item .\runs\ml4d\expert_review
+```
+
+After resolving a failed provider request, use `--retry-failed` to retry eligible
+failed work. Valid scored and unscorable judgements are retained. New studies
+allow at most three recorded judge attempts per answer across resumes;
+`--retry-failed` does not reset this limit. Exhausted judgements remain failed
+and unscored, reducing coverage without blocking an otherwise valid cell.
+A fresh provider exception still stops execution, as does a cell where every
+planned answer fails judging and no valid scored or unscorable judgement exists.
+Inspect the saved responses in that case. HTTP retries are recorded separately.
+
+```powershell
+# Resume and retry eligible failures; may incur API charges.
+.\.venv\Scripts\python.exe -m martial run --study runs/ml4d --concurrency 4 --retry-failed
+```
+
+The saved state supports resumption, but an interruption after an API response
+arrives and before its answer file is saved can repeat that request. Retain the
+full study directory for inspection.
+
+## 7. Reports and military-expert review
+
+`run` creates all reports automatically. Rebuild them offline when needed:
+
+```powershell
+# Regenerate performance reports and every additional analysis.
+.\.venv\Scripts\python.exe -m martial report --study runs/ml4d
+# Rebuild only the additional analyses and skill-history tables.
+.\.venv\Scripts\python.exe -m martial analyze --study runs/ml4d
+# Create a new packet after later work, preserving existing human ratings.
+.\.venv\Scripts\python.exe -m martial expert-review --study runs/ml4d --out reviews/ml4d_v2
+# Export only final learned skills into a separate packet.
+.\.venv\Scripts\python.exe -m martial expert-review --study runs/ml4d --scope final --out reviews/ml4d_final
+```
+
+The review export includes all saved revisions by default, even unevaluated ones.
+It separates complete texts and blank rating forms in `reviewers/` from model,
+condition and iteration mappings in `analyst/`. S0 has no skill; S5 is the direct
+doctrine baseline, not a learned skill. Neither enters the learned-skill ratings.
+Only give `reviewers/` to assessors for the initial independent review.
+
+The automatic workflow preserves an existing packet. To include later changes,
+choose a new explicit `--out` directory. Read [EXPERT_REVIEW.md](EXPERT_REVIEW.md)
+for rating anchors, metadata masking and interpretation.
+
+## 8. Individual phases and earlier studies
+
+The individual commands remain available for inspecting or scheduling phases:
+
+```powershell
+# Construct only the initial artifacts for an initialized study.
+.\.venv\Scripts\python.exe -m martial seed --study runs/ml4d
+# Run training-only optimization.
+.\.venv\Scripts\python.exe -m martial optimize --study runs/ml4d --concurrency 4
+# Select checkpoints after every optimization session finishes.
+.\.venv\Scripts\python.exe -m martial select --study runs/ml4d --concurrency 4
+# Evaluate frozen artifacts on test when enabled.
+.\.venv\Scripts\python.exe -m martial evaluate --study runs/ml4d --concurrency 4
+```
+
+These are alternatives to `run`, not additional required steps. Saved HEERSkills
+and MARTIAL 0.2.0 studies remain readable. Their old inputs, five-condition design
+and retry policy are not silently replaced:
+
+```powershell
+# Rebuild analyses for an older saved study without new inference.
+.\.venv\Scripts\python.exe -m martial report --study "C:\path\to\existing_study"
+# Check moved credentials relative to the current MARTIAL directory.
+.\.venv\Scripts\python.exe -m martial preflight --study "C:\path\to\existing_study" --key-root .
+# Export a compressed API journal to a new plain JSONL file.
+.\.venv\Scripts\python.exe -m martial export-log --input runs/ml4d/logs/api.jsonl.gz --output runs/ml4d/logs/api.jsonl
+```
+
+Do not initialize over an existing study. Use a new directory for the six-condition
+study or changes to scientific settings. `--key-root .` is also available for paid
+commands when the original credentials directory has moved. Plain journal exports
+can be substantially larger than the compressed originals.

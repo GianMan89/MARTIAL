@@ -1,0 +1,14 @@
+Write reusable procedural guidance for answering bounded military mission-analysis
+questions from supplied US scenario documents. Every question is answered in a
+fresh context using the complete scenario packet, the current question, and the
+optional skill. No previous answer or reference solution is supplied to the solver.
+
+The task families are A (Identify: retrieve the relevant supplied information),
+B (Assess: explain its significance), and F (Conclude: derive a concrete task,
+requirement, option, decision consequence, or specific information requirement).
+The skill should help a language model remain source-grounded, distinguish facts
+from assumptions, answer at the requested analytical level, and avoid unsupported
+claims. Keep guidance usable across unseen scenarios and all three task families.
+Do not write an answer to a particular scenario. Do not include scenario names,
+question identifiers, copied reference answers, or lists of benchmark solutions.
+

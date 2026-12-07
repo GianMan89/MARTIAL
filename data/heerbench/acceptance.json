@@ -1,0 +1,10 @@
+{
+  "dataset_version": "1.0.0",
+  "release_date": "2026-11-28",
+  "status": "benchmark_dataset",
+  "ma_construct_review": "The benchmark authors jointly reviewed screening and construction using reconnaissance, logistics and military-planning expertise. Separate independent annotation sheets and an inter-human agreement statistic are not included.",
+  "independent_annotations_available": false,
+  "inter_rater_agreement": null,
+  "evaluation_scope": "Judge validation and model performance belong to individual evaluations and are not dataset acceptance conditions.",
+  "subset": "MARTIAL retains C1–C10 only; no scenario or criterion content is changed."
+}

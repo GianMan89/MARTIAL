@@ -1,0 +1,75 @@
+# Protocol reference. Runtime judge model aliases are selected in the experiment config.
+protocol_version: heerbench-pointwise-judge-v1.0.2
+retry_policy:
+  max_total_automatic_attempts_per_judgement: 3
+  retry_invalid_protocol_response: true
+  retry_valid_unscorable_or_negative_verdict: false
+  retry_prompt: identical_frozen_request
+  select: first_protocol_valid_response
+  retain_every_returned_response: true
+system_prompt: prompts/judge_system.txt
+scoring:
+  type: pointwise_atomic_rubric
+  include_reference_exemplar: true
+  reference_policy_per_question: true
+  authoritative_solution_preserved: true
+  evaluator_only_sources_labelled: true
+  include_acceptable_alternatives: true
+  include_exact_source_passages: true
+  include_local_error_conditions: true
+  include_inherited_negative_checks: true
+  blind_generator_model: true
+  blind_experimental_condition: true
+  exact_verdict_coverage_required: true
+  answer_evidence: numbered_original_nonblank_lines
+  answer_quotes: programmatically_extracted_from_selected_ids
+  max_answer_evidence_ids_per_verdict: 5
+  missing_verdict_policy: protocol_failure
+  ambiguous_reference_policy: unscorable_and_review
+  aggregate_error_severity_weights: false
+  private_chain_of_thought: false
+judges:
+  primary:
+    role: primary
+    selection: experiment_config
+    repetitions_per_answer_main: 1
+  secondary:
+    role: secondary
+    selection: experiment_config
+    selected_fraction: 0
+    selection_seed: 20261127
+    selection_independent_of_primary_score: true
+    repetitions_per_selected_answer: 1
+    combine_with_primary_as_majority_vote: false
+validation:
+  optional_for_standard_runs: true
+  sample_sizes_configurable: true
+  answers_total: 60
+  development_answers: 10
+  heldout_answers: 50
+  group_by: component
+  marginal_balance: [case_id, abf_stage, model_id, condition]
+  seed: 20261127
+  human_reviewers: 1
+  reference_type: single_expert
+  reference_file: reviewer_1.csv
+  supported_human_reviewers: [1, 2]
+  adjudication: not_applicable_in_single_expert_mode
+  judge_repetitions_per_validation_answer: 1
+  validation_roles: [primary]
+  same_human_panel_for_both_judges: true # only if secondary is explicitly enabled
+  disclose_expert_corpus_construction_role: true
+  automatic_acceptance_threshold: null
+  approval_template: configs/judge_approval.template.json
+  preserve_expert_initial_labels: true
+  include_mock_answers: false
+  include_transport_failures: false
+  include_generation_aliases: false
+  smaller_pilot_requires_explicit_sample_sizes: true
+output_budget:
+  primary_judge_output_tokens: 16384
+  study_comparison_judge_output_tokens: 32768
+  recommended_minimum_tokens: 4096 # legacy profiles without an explicit budget
+  recommended_tokens_per_verdict: 256
+  recommended_fixed_allowance_tokens: 512
+  note: The selected profile determines the frozen budget. Truncation is a judge failure.
