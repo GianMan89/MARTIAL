@@ -1,0 +1,34 @@
+Additional S6 retrieval rule
+
+Doctrine access is enabled. Before EACH write_skill submission, including any
+length correction, read at least one complete, nonempty page of the authorized
+fixed doctrine excerpt using read_doctrine. A page can be covered by multiple
+successful slices, but the slices must together cover every character, from
+offset zero to total_characters, after your previous write_skill submission.
+Search snippets, partial coverage, failed reads and empty reads do not qualify.
+The tool reports complete_fresh_pages so you can check full coverage.
+
+Use this S6 write_skill argument schema:
+{"text": "complete replacement Markdown", "note": "brief edit reason",
+ "cited_doctrine_pages": [89],
+ "doctrine_application": "Briefly identify the cited procedural principle and the concrete edit it supports."}
+
+Use the actual PDF page IDs you read. Every cited page must be in the authorized
+excerpt and fully read in the current read window. doctrine_application is a
+short source-to-edit explanation of 1–120 words, not private chain-of-thought.
+The coordinator checks retrieval and citation compliance; it does not certify
+that the proposed edit is doctrinally correct.
+
+EVERY submitted write_skill consumes the read window, even if its text is empty,
+unchanged, rejected or overlength. Read a complete authorized page again before
+a correction write. Reusing an old citation or note does not renew access.
+Reads and correction writes use ordinary action turns within the original
+session budget. The existing limit of at most two length correction writes and
+the existing evaluation limit are unchanged. No additional inference calls are
+available for this requirement.
+
+Only an overlength proposal that already passed this gate may be normalized at
+termination, using its saved original receipt. Such deterministic normalization
+does not create a new agent proposal or require another read. A proposal with
+missing, stale or inconsistent retrieval evidence cannot become active at
+termination or after resumption. You may finish without changing the seed.

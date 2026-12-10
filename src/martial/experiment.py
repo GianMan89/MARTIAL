@@ -23,6 +23,7 @@ import yaml
 
 from . import __version__
 from .data import Dataset, PROJECT_ROOT, STAGES
+from .doctrine_gate import DoctrineGate, DoctrineGateError
 from .evaluation import evaluate_cell
 from .length_control import clean_skill, measure_skill, truncate_skill
 from .providers import Completion, LLMClient, read_logs
@@ -30,7 +31,8 @@ from .progress import activity, message
 from .util import (append_jsonl, completion_metadata, json_object, now, read_json,
                    write_json, write_text)
 
-CONDITIONS = ("S0", "S1", "S2", "S3", "S4", "S5")
+CONDITIONS = ("S0", "S1", "S2", "S3", "S4", "S5", "S6")
+REFINEMENT_CONDITIONS = ("S3", "S4", "S6")
 LENGTH_POLICY = {"skill_length_policy": "feedback_v1", "skill_repair_attempts": 2,
                  "skill_repair_max_output_tokens": 8192}
 LENGTH_FINISHES = {"length", "max_tokens", "max_output_tokens"}
@@ -46,6 +48,14 @@ def _read_yaml(path: Path) -> dict:
     if not isinstance(value, dict):
         raise ValueError(f"Expected a YAML mapping: {path}")
     return value
+
+
+def _conditions(config: dict, key: str, default, allowed) -> tuple[str, ...]:
+    values = config.get(key, list(default))
+    if (not isinstance(values, list) or not values or any(not isinstance(c, str) for c in values)
+            or len(values) != len(set(values)) or not set(values) <= set(allowed)):
+        raise ValueError(f"{key} must be a nonempty list of distinct conditions from {', '.join(allowed)}")
+    return tuple(values)
 
 
 def _check_config(config: dict, models: dict, split: dict, dataset: Dataset) -> None:
@@ -76,6 +86,12 @@ def _check_config(config: dict, models: dict, split: dict, dataset: Dataset) -> 
         raise ValueError("pilot_check_enabled must be boolean")
     if config.get("optimizer_protocol", "legacy") not in {"legacy", "v2"}:
         raise ValueError("Unknown optimizer_protocol")
+    refinements = _conditions(config, "refinement_conditions", ("S3", "S4"), REFINEMENT_CONDITIONS)
+    if "test_conditions" in config:
+        _conditions(config, "test_conditions", (), CONDITIONS)
+    if "S6" in refinements and (config.get("optimizer_protocol") != "v2"
+                               or config.get("skill_length_policy") != "feedback_v1"):
+        raise ValueError("S6 requires optimizer_protocol=v2 and skill_length_policy=feedback_v1")
     if config.get("skill_length_policy", "strict") not in {"strict", "feedback_v1"}:
         raise ValueError("Unknown skill_length_policy")
     if config.get("skill_length_policy") == "feedback_v1":
@@ -264,6 +280,12 @@ class Study:
         # A missing flag preserves the five-condition plan of historical studies.
         return ("S0", "S5") if self.config.get("direct_doctrine_baseline", False) else ("S0",)
 
+    def refinement_conditions(self) -> tuple[str, ...]:
+        return _conditions(self.config, "refinement_conditions", ("S3", "S4"), REFINEMENT_CONDITIONS)
+
+    def test_conditions(self) -> tuple[str, ...]:
+        return _conditions(self.config, "test_conditions", self.shared_conditions() + ("S1", "S2", "S3", "S4"), CONDITIONS)
+
     def questions(self, phase: str) -> list[dict]:
         if phase not in ("train", "validation", "test"):
             raise ValueError("Unknown partition")
@@ -422,6 +444,8 @@ class Study:
 
     def seed(self, optimizers=None, repetitions=None) -> dict:
         """Shared baselines plus bounded unoptimized S1/S2 construction."""
+        if "S6" in self.refinement_conditions():
+            raise ValueError("S6 follow-ups require imported, frozen S2 seeds; use the follow-up preparation command")
         combinations = self._combinations(optimizers, repetitions)
         for repetition in sorted({r for _, r in combinations}):
             for condition in self.shared_conditions():
@@ -518,31 +542,45 @@ class Study:
         write_json(self._session_path(state["session_id"]) / "state.json", state)
 
     def _new_session(self, optimizer: str, repetition: int, condition: str) -> dict:
+        if condition not in self.refinement_conditions():
+            raise ValueError("Requested condition is not a declared refinement condition")
+        if condition == "S6" and not self._feedback_enabled():
+            raise ValueError("S6 requires the bounded feedback_v1 skill-length policy")
         sid = artifact_id(condition, optimizer, repetition)
         parent = artifact_id("S1" if condition == "S3" else "S2", optimizer, repetition)
         _, skill = self.artifact(parent)
         directory = self._session_path(sid)
         write_text(directory / "revisions/r000.md", skill)
         task = self.prompt("task_description.txt")
-        task += (f"\nSession: {sid}. Doctrine access: {'enabled' if condition == 'S4' else 'disabled'}. "
+        task += (f"\nSession: {sid}. Doctrine access: {'enabled' if condition in {'S4', 'S6'} else 'disabled'}. "
                  f"Maximum skill words: {self.config['max_skill_words']}. "
                  f"Full training evaluations allowed including the seed: {self.config['max_train_evaluations']}. "
                  f"Action turns allowed: {self.config['max_optimizer_turns']}. "
                  f"Fixed training target: {self.config['training_target']}.\n")
         task += "\nStarting skill:\n" + skill
+        system = self.prompt("optimizer_system.txt")
+        if condition == "S6":
+            system += "\n\n" + self.prompt("optimizer_doctrine_required.txt")
         state = {"session_id": sid, "condition": condition, "optimizer": optimizer,
                  "repetition": repetition, "seed_artifact_id": parent,
                  "status": "running", "turn": 0, "revision": 0, "candidates": [],
-                 "messages": [{"role": "system", "content": self.prompt("optimizer_system.txt")},
+                 "messages": [{"role": "system", "content": system},
                               {"role": "user", "content": task}],
                  "pending": None, "initial_feedback_added": False,
                  "created_utc": now(), "mock": self.mock}
+        if condition == "S6":
+            self._doctrine_gate(state).restore(state)
         self._save_state(state)
         return state
+
+    def _doctrine_gate(self, state: dict) -> DoctrineGate:
+        return DoctrineGate(self._session_path(state["session_id"]), self.doctrine)
 
     def _accept_proposal(self, state: dict, proposal: dict, text: str, *,
                          normalize: bool = False, trigger: str = "agent") -> dict:
         directory = self._session_path(state["session_id"])
+        if state["condition"] == "S6":
+            self._doctrine_gate(state).verify(state, proposal, text)
         normalization = None
         if normalize:
             text, normalization = truncate_skill(text, self.config["max_skill_words"])
@@ -566,7 +604,8 @@ class Study:
                           instruction="The displayed normalized skill is the active skill. Evaluate it within the remaining budget.")
         return result
 
-    def _write_with_feedback(self, state: dict, text: str, note: str = "") -> dict:
+    def _write_with_feedback(self, state: dict, text: str, note: str = "", *,
+                             doctrine_receipt: dict | None = None) -> dict:
         """Invalid drafts never displace a valid incumbent before correction."""
         if state["turn"] < 1:
             raise ValueError("Skill writes require a numbered agent turn")
@@ -577,6 +616,9 @@ class Study:
                     "session_id": state["session_id"], "condition": state["condition"],
                     "optimizer": state["optimizer"], "check": check, "accepted": False,
                     "normalization": None, "note": str(note), "status": "checking"}
+        if state["condition"] == "S6":
+            proposal["doctrine_gate"] = deepcopy(doctrine_receipt)
+            self._doctrine_gate(state).verify(state, proposal, text)
         write_text(directory / "proposals" / f"p{state['turn']:03d}.md", text + ("\n" if text else ""))
         if not check["nonempty"]:
             proposal["status"] = "empty"
@@ -590,12 +632,15 @@ class Study:
             return self._accept_proposal(state, proposal, text, normalize=True)
         proposal["status"] = "needs_revision"
         write_json(directory / "proposals" / f"p{state['turn']:03d}.json", proposal)
-        return {"tool_error": "Skill is overlength; the valid incumbent is unchanged.",
+        result = {"tool_error": "Skill is overlength; the valid incumbent is unchanged.",
                 "check": check, "revision": state["revision"],
                 "length_corrections_remaining": self.config["skill_repair_attempts"] - state["length_rejections"] + 1,
                 "instruction": "Shorten this draft and submit a complete write_skill within your remaining action budget. "
                                "No benchmark feedback is supplied for a rejected draft. The final nonempty proposal "
                                "may be normalized at termination if an evaluation slot remains."}
+        if state["condition"] == "S6":
+            result["instruction"] += " Before the correction write, read a complete authorized doctrine page again and supply fresh citations and doctrine_application."
+        return result
 
     def _finish_pending_skill(self, state: dict) -> None:
         pending = state.get("pending_skill")
@@ -605,8 +650,16 @@ class Study:
         path = directory / "proposals" / f"p{pending['turn']:03d}"
         proposal = read_json(path.with_suffix(".json"))
         if len(state["candidates"]) < self.config["max_train_evaluations"]:
-            result = self._accept_proposal(state, proposal, path.with_suffix(".md").read_text(encoding="utf-8"),
-                                           normalize=True, trigger="terminal")
+            try:
+                result = self._accept_proposal(state, proposal, path.with_suffix(".md").read_text(encoding="utf-8"),
+                                               normalize=True, trigger="terminal")
+            except DoctrineGateError as exc:
+                proposal.update(accepted=False, status="not_applied_doctrine_gate", trigger="terminal", doctrine_gate_error=str(exc))
+                write_json(path.with_suffix(".json"), proposal)
+                state["pending_skill"] = None
+                state["terminal_constraint_correction"] = {"tool_error": str(exc), "applied": False}
+                self._save_state(state)
+                return
             state["terminal_constraint_correction"] = result
             message(f"{state['session_id']}: normalized final proposal to {result['skill_words']} words within the existing evaluation budget")
         else:
@@ -688,8 +741,22 @@ class Study:
         if name == "measure_skill" and self._feedback_enabled():
             return measure_skill(args["text"], self.config["max_skill_words"])
         if name == "write_skill":
+            receipt = None
+            if state["condition"] == "S6":
+                if not self._feedback_enabled():
+                    raise DoctrineGateError("S6 requires the bounded feedback_v1 skill-length policy")
+                receipt = self._doctrine_gate(state).submit(state, args)
+                if not receipt["compliant"]:
+                    return {"tool_error": "S6 doctrine gate rejected this write; the incumbent is unchanged.",
+                            "doctrine_gate": {"compliant": False, "violations": receipt["violations"],
+                                              "receipt_file": receipt["receipt_file"]},
+                            "instruction": "Read a complete authorized doctrine page again, then resubmit write_skill with cited_doctrine_pages and a brief doctrine_application. Every submission consumes the read window."}
             if self._feedback_enabled():
-                return self._write_with_feedback(state, args["text"], args.get("note", ""))
+                result = self._write_with_feedback(state, args["text"], args.get("note", ""), doctrine_receipt=receipt)
+                if receipt is not None:
+                    result["doctrine_gate"] = {"compliant": True, "cited_doctrine_pages": receipt["cited_doctrine_pages"],
+                                               "receipt_file": receipt["receipt_file"]}
+                return result
             skill = self._skill(args["text"])
             current = (directory / f"revisions/r{state['revision']:03d}.md").read_text(encoding="utf-8")
             if skill == current:
@@ -716,7 +783,7 @@ class Study:
             record = read_json(record_path)
             return {key: record.get(key) for key in ("question_id", "answer", "judgement", "score", "judge_status")}
         if name in ("search_doctrine", "read_doctrine"):
-            if state["condition"] != "S4":
+            if state["condition"] not in {"S4", "S6"}:
                 raise ValueError("Doctrine access is disabled in this condition")
             if name == "search_doctrine":
                 terms = set(re.findall(r"\w+", str(args["query"]).lower()))
@@ -732,10 +799,20 @@ class Study:
                                                "snippet": page["text"][start:start + 1400]}))
                 matches.sort(key=lambda item: (-item[0], item[1]["pdf_page"]))
                 return {"matches": [p for _, p in matches[:8]], "available_pages": self.doctrine["source"]["available_pdf_pages"]}
-            page = next((p for p in self.doctrine["pages"] if p["pdf_page"] == args["pdf_page"]), None)
-            if page is None:
-                raise ValueError("Page is outside the fixed authorized doctrine excerpt")
-            return {"pdf_page": page["pdf_page"], "printed_page": page["printed_page"], **slice_text(page["text"])}
+            try:
+                if state["condition"] == "S6" and type(args.get("pdf_page")) is not int:
+                    raise ValueError("pdf_page must be an integer authorized PDF page ID")
+                page = next((p for p in self.doctrine["pages"] if p["pdf_page"] == args["pdf_page"]), None)
+                if page is None or (state["condition"] == "S6" and page["pdf_page"] not in self.doctrine["source"]["available_pdf_pages"]):
+                    raise ValueError("Page is outside the fixed authorized doctrine excerpt")
+                result = {"pdf_page": page["pdf_page"], "printed_page": page["printed_page"], **slice_text(page["text"])}
+            except (ValueError, KeyError, TypeError) as exc:
+                if state["condition"] == "S6":
+                    self._doctrine_gate(state).record_read(state, args, error=str(exc))
+                raise
+            if state["condition"] == "S6":
+                result["doctrine_gate"] = self._doctrine_gate(state).record_read(state, args, result)
+            return result
         if name == "finish":
             return {"finished": True, "summary": str(args.get("summary", ""))}
         raise ValueError(f"Unknown action: {name}")
@@ -761,14 +838,26 @@ class Study:
         if state["condition"] == "S4":
             steps += [{"action": "search_doctrine", "args": {"query": "mission analysis"}},
                       {"action": "read_doctrine", "args": {"pdf_page": self.doctrine["pages"][0]["pdf_page"], "length": 500}}]
-        steps += [{"action": "write_skill", "args": {"text": skill + "\nMOCK revision: check that the response matches the current task.\n", "note": "Offline workflow exercise"}},
+        write_args = {"text": skill + "\nMOCK revision: check that the response matches the current task.\n", "note": "Offline workflow exercise"}
+        if state["condition"] == "S6":
+            page = self.doctrine["pages"][0]
+            width = self.config["max_tool_text_chars"]
+            steps += [{"action": "search_doctrine", "args": {"query": "mission analysis"}}]
+            steps += [{"action": "read_doctrine", "args": {"pdf_page": page["pdf_page"], "offset": start, "length": width}}
+                      for start in range(0, len(page["text"]), width)]
+            write_args.update(cited_doctrine_pages=[page["pdf_page"]],
+                              doctrine_application="The retrieved planning procedure supports checking the analytical task before constructing the response; this mock revision makes that check explicit.")
+        steps += [{"action": "write_skill", "args": write_args},
                   {"action": "evaluate", "args": {}}, {"action": "finish", "args": {"summary": "MOCK demonstration completed"}}]
         return steps[min(state["turn"], len(steps) - 1)]
 
     def optimize(self, optimizers=None, repetitions=None, conditions=None) -> dict:
-        conditions = conditions or ["S3", "S4"]
-        if not set(conditions) <= {"S3", "S4"}:
-            raise ValueError("Only S3 and S4 are optimization conditions")
+        declared = self.refinement_conditions()
+        conditions = list(declared) if conditions is None else conditions
+        if (not isinstance(conditions, (list, tuple)) or not conditions
+                or any(not isinstance(c, str) for c in conditions)
+                or len(conditions) != len(set(conditions)) or not set(conditions) <= set(declared)):
+            raise ValueError("Requested optimization conditions must be distinct declared refinement conditions")
         schedule = [(o, r, c) for o, r in self._combinations(optimizers, repetitions) for c in conditions]
         random.Random(self.config["order_seed"] + 1).shuffle(schedule)
         completed = []
@@ -858,7 +947,8 @@ class Study:
                         "evaluated_candidate_ids": [c["candidate_id"] for c in state["candidates"]
                                                     if c["status"] == "complete"],
                         "constraint_state": {key: deepcopy(state.get(key)) for key in
-                            ("pending_skill", "length_rejections", "retry_output_limit", "invalid_action_streak", "stop_reason")}}
+                            (("pending_skill", "length_rejections", "retry_output_limit", "invalid_action_streak", "stop_reason") +
+                             (("doctrine_gate",) if state["condition"] == "S6" else ()))}}
                     append_jsonl(transcript, event)
                     logged_turns[state["turn"]] = event
                 message(f"{sid} | action {state['turn']}: {(action or {}).get('action', 'invalid action')} | "
@@ -898,12 +988,17 @@ class Study:
                    (self._session_path(state["session_id"]) / f"revisions/r{c['revision']:03d}.md").read_text(encoding="utf-8") != seed_text]
         state["distinct_revised_evaluations"] = len(revised)
         state["optimization_outcome"] = "revised_candidate_evaluated" if revised else "seed_only"
+        if state["condition"] == "S6":
+            state["doctrine_compliance"] = self._doctrine_gate(state).summary()
         state["status"] = "complete"
         self._save_state(state)
         message(f"{state['session_id']} | {state['stop_reason']} | {state['optimization_outcome']}")
 
     def _required_sessions(self) -> list[str]:
-        return [artifact_id(c, o, r) for o, r in self._combinations() for c in ("S3", "S4")]
+        return self.expected_sessions()
+
+    def expected_sessions(self) -> list[str]:
+        return [artifact_id(c, o, r) for o, r in self._combinations() for c in self.refinement_conditions()]
 
     def select(self) -> dict:
         """Only the coordinator sees validation; the agent has already stopped."""
@@ -951,9 +1046,13 @@ class Study:
         return {"selected_artifacts": selected, "mock": self.mock}
 
     def final_artifacts(self) -> list[str]:
+        return self.expected_artifacts()
+
+    def expected_artifacts(self) -> list[str]:
+        conditions = self.test_conditions()
         return [artifact_id(c, None, r) for r in range(1, self.config["repetitions"] + 1)
-                for c in self.shared_conditions()] + \
-            [artifact_id(c, o, r) for o, r in self._combinations() for c in ("S1", "S2", "S3", "S4")]
+                for c in conditions if c in {"S0", "S5"}] + \
+            [artifact_id(c, o, r) for o, r in self._combinations() for c in conditions if c not in {"S0", "S5"}]
 
     def _reuse(self, artifact: dict, target: str, seed_id: str) -> None:
         """Identical selected seed shares the exact already-sampled test outcomes."""
@@ -998,7 +1097,7 @@ class Study:
                 continue
             artifact, skill = self.artifact(aid)
             message(f"Testing {aid} on {target} | cell {len(completed) + 1}/{len(schedule)}")
-            if artifact.get("reuse_seed"):
+            if artifact.get("reuse_seed") and artifact["reuse_seed"] in artifacts:
                 seed = artifact["reuse_seed"]
                 if (seed, target) not in completed:
                     meta, seed_skill = self.artifact(seed)
@@ -1017,7 +1116,7 @@ class Study:
                 for repetition in range(1, self.config["repetitions"] + 1)
                 for target in self.config["targets"]
                 for condition, optimizer in ([(c, None) for c in self.shared_conditions()] +
-                    ([("S3", target), ("S4", target)] if target in self.config["optimizers"] else []))]
+                    ([(c, target) for c in self.refinement_conditions()] if target in self.config["optimizers"] else []))]
 
     def pilot_check(self) -> dict:
         """Paid integration check on validation tasks only, never test questions."""
@@ -1123,11 +1222,15 @@ class Study:
         cfg = self.config
         n_opt, n_target, reps = len(cfg["optimizers"]), len(cfg["targets"]), cfg["repetitions"]
         train, validation, test = (len(self.questions(p)) for p in ("train", "validation", "test"))
-        sessions = 2 * n_opt * reps
+        refinements = self.refinement_conditions()
+        sessions = len(refinements) * n_opt * reps
+        seed_calls_per_optimizer = (0 if "S6" in refinements else
+                                    2 * reps * (1 + (cfg["skill_repair_attempts"] if self._feedback_enabled() else 0)))
+        optimizer_calls_per_optimizer = len(refinements) * reps * cfg["max_optimizer_turns"] + seed_calls_per_optimizer
         train_answers = sessions * cfg["max_train_evaluations"] * train
         validation_answers = sessions * cfg["max_train_evaluations"] * validation
-        cells = (len(self.shared_conditions()) + 4 * n_opt) * reps * n_target if cfg.get("test_enabled") else 0
-        direct_answers = reps * n_target * test if cfg.get("test_enabled") and "S5" in self.shared_conditions() else 0
+        cells = len(self.expected_artifacts()) * n_target if cfg.get("test_enabled") else 0
+        direct_answers = reps * n_target * test if cfg.get("test_enabled") and "S5" in self.test_conditions() else 0
         test_answers = cells * test
         pilot_schedule = self._pilot_schedule()
         pilot_answers = len(pilot_schedule) * validation
@@ -1156,8 +1259,7 @@ class Study:
             test_cost += sum(validation * ((input_tokens + (doctrine_input if aid.startswith("S5_") else 0)) * float(target_rate[target]["input"]) + target_output * float(target_rate[target]["output"])) / 1e6
                              for aid, target in pilot_schedule)
             judge_cost = total * ((input_tokens + target_output + 4000) * float(judge_rate["input"]) + judge_output * float(judge_rate["output"])) / 1e6
-            optimizer_cost = sum(2 * reps * (cfg["max_optimizer_turns"] + 1 +
-                                  (cfg["skill_repair_attempts"] if self._feedback_enabled() else 0)) *
+            optimizer_cost = sum(optimizer_calls_per_optimizer *
                                  (30000 * float(rates(o)["input"]) + optimizer_output * float(rates(o)["output"])) / 1e6
                                  for o in cfg["optimizers"])
             scenarios.append({"label": label, "target_output_tokens_assumed": target_output,
@@ -1167,7 +1269,7 @@ class Study:
                               "target_input_tokens_assumed": round(input_tokens),
                               "direct_doctrine_additional_input_tokens_assumed": round(doctrine_input),
                               "uncached_no_retry_usd": round(development_cost + test_cost + judge_cost + optimizer_cost, 2)})
-        initial_seed_calls = 2 * n_opt * reps
+        initial_seed_calls = 0 if "S6" in refinements else 2 * n_opt * reps
         max_seed_repair_calls = initial_seed_calls * (cfg["skill_repair_attempts"] if self._feedback_enabled() else 0)
         result = {"sessions": sessions, "initial_seed_calls": initial_seed_calls,
                 "max_seed_repair_calls": max_seed_repair_calls,
