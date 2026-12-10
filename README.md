@@ -36,7 +36,7 @@ explains extraction, key setup and the commands below.
 ```powershell
 # Run the small paid pilot, including reports and the skill-review packet.
 .\.venv\Scripts\python.exe -m martial run --study runs/pilot_v4 --config configs/pilot.yaml --concurrency 4
-# Run the original study (S0–S5) after checking the pilot.
+# Run conditions S0–S5 after checking the pilot.
 .\.venv\Scripts\python.exe -m martial run --study runs/ml4d --config configs/study.yaml --concurrency 4
 ```
 
@@ -44,16 +44,16 @@ explains extraction, key setup and the commands below.
 skills, optimizes them, selects checkpoints and evaluates the test set when enabled.
 It then generates the reports and an expert-review packet. The pilot checks all three models in one repetition on a small training/validation
 subset; its validation-only integration checks keep the test partition closed.
-Read `runs/pilot_v4/pilot_summary.json` before starting the main study. Progress is printed during execution. Repeat `run --study
+Read `runs/pilot_v4/pilot_summary.json` before starting the full study. Progress is printed during execution. Repeat `run --study
 runs/ml4d` to resume using its saved inputs. Add `--dry-run` to prepare and inspect
 a study without model calls. Existing expert-review packets are preserved.
 
-The mandatory-consultation follow-up (S6) uses the completed original study as
-its source. It reuses the nine original S2 skills and the original S2/S4 results
-for comparison, without repeating those conditions or modifying `runs/ml4d`.
+Run S6 using the saved S2 skills and S2/S4 results from `runs/ml4d`.
+The S6 runner stores its results in a separate directory without repeating
+S2/S4 or modifying `runs/ml4d`.
 
 ```powershell
-# Prepare a separate S6 study from the completed original study.
+# Prepare S6 using the saved S2 skills and evaluation results.
 .\.venv\Scripts\python.exe -m martial.doctrine_followup prepare --study runs/doctrine_required_all --from-study runs/ml4d
 # Check the configuration and workload without model calls.
 .\.venv\Scripts\python.exe -m martial.doctrine_followup run --study runs/doctrine_required_all --dry-run --key-root .
@@ -61,7 +61,7 @@ for comparison, without repeating those conditions or modifying `runs/ml4d`.
 .\.venv\Scripts\python.exe -m martial.doctrine_followup run --study runs/doctrine_required_all --key-root . --concurrency 5
 ```
 
-Repeat the S6 `run` command to resume. Keep the original study available for
+Repeat the S6 `run` command to resume. Keep `runs/ml4d` available for
 comparison and export. See the [S6 run guide](docs/DOCTRINE_FOLLOWUP_RUN.md) for
 progress inspection, reporting and export.
 
@@ -83,10 +83,9 @@ reference. The experiment supplies only the declared excerpt. S5 tests direct
 access to that information at inference time; it is not a retrieval-augmented
 system or a full-manual condition.
 
-S6 is a follow-up defined after inspection of the original S0–S5 results. It
-compares mandatory with autonomous doctrine consultation (S6 versus S4) and
-refinement with the original doctrine-informed skills (S6 versus S2). All
-comparisons retain the original scenario split and model configurations.
+S4 and S6 distinguish autonomous from mandatory doctrine consultation during
+optimization. Both start from the same S2 skills and use the same scenario
+split, model configurations and optimization budgets.
 
 Initial construction permits at most two corrections using automatic length and
 output-validity feedback. These corrections receive no benchmark examples or
@@ -132,13 +131,11 @@ and Unterrichtsmappe Taktik are outside this study.
 
 DeepSeek V4 Flash, Qwen 3.5 9B and Gemma 4 31B are the three skill generators and
 optimizers. **DeepSeek V4 Flash is the shared training and validation target**;
-all three models are final-test targets. Both studies use three repetitions.
+all three models are final-test targets. The study uses three repetitions.
 Exact profiles, routes and output budgets are in [configs/models.yaml](configs/models.yaml).
-The original six conditions produce **126 nominal final-test cells and 23,940
-planned answer records**. S6 adds nine refinement sessions, 27 nominal
-final-test cells and 5,130 planned test answer records, giving **153 nominal
-final-test cells and 29,070 planned test answer records** across both studies,
-before documented reuse and incomplete responses.
+The seven conditions produce **27 refinement sessions, 153 nominal final-test
+cells and 29,070 planned answer records**, before documented reuse and
+incomplete responses.
 
 ## Judging and results
 
@@ -158,8 +155,9 @@ Reports keep A, B and F separate, average questions within scenarios and weight
 scenarios equally. Scoring coverage and missing observations remain explicit.
 Additional analyses cover optimization trajectories and costs, repairs and
 regressions, newly introduced errors, negative transfer, the doctrine–optimization
-interaction, and textual skill evolution. S6 reports additionally include matched
-comparisons with the original S2/S4 results and doctrine consultation records.
+interaction, textual skill evolution, and matched comparisons of autonomous
+and mandatory doctrine consultation. Doctrine consultation records are retained
+for inspection.
 
 Every saved skill revision is retained, including unevaluated drafts. The review
 packet contains complete texts, blank ratings for readability and military
