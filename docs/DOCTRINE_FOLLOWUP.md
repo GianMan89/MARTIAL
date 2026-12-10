@@ -1,15 +1,15 @@
-# S6 follow-up with all optimizers
+# S6 protocol: mandatory doctrine consultation
 
 ## Fixed design
 
-The follow-up asks whether requiring doctrine consultation before each skill
-revision changes performance compared with the original autonomous-consultation
-S4 condition. It adds only S6. The three optimizers are DeepSeek V4 Flash,
-Qwen 3.5 9B and Gemma 4 31B, with three repetitions each. Every session starts
-from the exact original S2 skill for the same optimizer and repetition.
+S6 examines whether requiring doctrine consultation before each skill revision
+changes performance relative to autonomous consultation in S4. The three
+optimizers are DeepSeek V4 Flash, Qwen 3.5 9B and Gemma 4 31B, with three
+repetitions each. Every session starts from the exact saved S2 skill for the
+same optimizer and repetition.
 
-Original S2/S4 results are reused. No original initial skill, refinement session
-or test condition is repeated. Comparisons match optimizer, repetition, target
+The S2/S4 results are reused; their original initial skills, refinement sessions
+and test conditions are not repeated. Comparisons match optimizer, repetition, target
 model and question. The principal contrast is S6 minus S4. S6 minus S2 describes
 the change from the initial skill. Results retain all three analytical categories,
 all optimizers and all targets.
@@ -25,7 +25,7 @@ split are retained.
 | Validation | C3, C6 | 99 |
 | Test | C2, C7, C9, C10 | 190 |
 
-## Unchanged consultation rule
+## Consultation rule
 
 Before each submitted revision, including a correction after a length rejection,
 the optimizer must read at least one complete page of the authorized JP 5-0
@@ -56,7 +56,10 @@ All nine sessions finish before validation begins. Every training-evaluated
 candidate is then evaluated on the validation partition. The original utility
 and shorter-skill/earlier-candidate tie-breaks select one skill per session.
 Validation and test results do not return to the optimizer. The selected texts
-are fixed before final testing.
+are fixed before final testing. S6 generates fresh test answers even for
+selections that retain the initial skill, unlike the original S0–S5 reuse
+policy. Interpret comparisons of identical texts in light of generation and
+judging variability.
 
 The design has nine sessions, at most 90 evaluated candidates and 27 final-test
 configurations. At the candidate ceiling, it creates 17,910 training, 8,910
@@ -77,7 +80,8 @@ records and costs. Mandatory consultation uses part of the same action budget,
 so equal limits do not imply equal realized search effort or cost. A compliant
 read and citation do not by themselves show correct doctrinal application.
 
-This extension was chosen after inspecting the original results and remains an
-exploratory follow-up on the existing split. Its designation as the revised
-method should be fixed before examining S6 outcomes. No manuscript or original
-result is changed by this software update.
+S6 was defined after inspection of S0–S5 results and evaluated on the same
+fixed split. It is an exploratory comparison of consultation policies, not an
+independent confirmatory replication. The original study results are retained.
+See [ANALYSIS.md](ANALYSIS.md) for the interpretation of the paired contrasts
+and the distinction between process compliance and effective doctrinal use.

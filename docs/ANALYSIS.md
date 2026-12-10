@@ -2,9 +2,12 @@
 
 MARTIAL computes these analyses from saved study files. They make no API calls,
 change no skills, and cannot influence the optimizer or checkpoint selection.
-Use `report` for the original performance reports plus all additions; use
-`analyze` for the additions alone. Skill-text outputs are described further in
-[EXPERT_REVIEW.md](EXPERT_REVIEW.md).
+For S0–S5, use `report` for the original performance reports plus all additions;
+use `analyze` for the additions alone. S6 has its own `martial.doctrine_followup
+report` command, which matches S6 to the saved S2/S4 test records and writes
+reports under `reports/followup/` in the S6 study. See the
+[S6 run guide](DOCTRINE_FOLLOWUP_RUN.md) for commands and exports. Skill-text
+outputs are described further in [EXPERT_REVIEW.md](EXPERT_REVIEW.md).
 
 All performance results retain separate **A (Identify), B (Assess), and F
 (Conclude)** categories. Unless stated otherwise, questions are averaged within a
@@ -208,6 +211,46 @@ there is no compute-matched fixed rewrite-loop control in the present design.
 Both unoptimized and optimized conditions use the declared constraint-handling
 policy. Retain its extra calls, output budgets and shortening rates when
 interpreting quality and cost differences.
+
+### Doctrine representation and consultation policy
+
+The following contrasts address complementary aspects of doctrine integration.
+They use the same metrics and matched-question, scenario-balanced aggregation.
+
+| Contrast | Interpretation |
+|---|---|
+| S2–S1 | Contribution of the supplied doctrine to initial skill construction |
+| S4–S2 | Incremental effect of refinement with autonomous consultation |
+| S4–S3 | Comparison of the complete refinement conditions with different seeds |
+| S5–S0 | Effect of directly supplying the fixed excerpt without a generated skill |
+| S6–S2 | Incremental effect of refinement with required consultation |
+| S6–S4 | Effect of the mandatory versus autonomous consultation policy |
+
+S6 uses the exact S2 seed for the corresponding optimizer and repetition, and
+its main comparison is with the corresponding S4 selection. The S6 report uses
+jointly scorable records, retaining planned-pair and observed-pair counts.
+Compare criterion fulfilment, complete-answer success and source fidelity
+separately. The fixed action and evaluation ceilings are shared, but mandatory
+reads and rejected proposals can change realized optimization effort. Fresh S6
+test generation when selection retains the seed also introduces stochastic
+variation relative to the S0–S5 reuse policy. These contrasts do not establish a
+causal dose–response relationship between doctrine exposure and performance.
+
+The S6 reports include `question_scores.csv`, `scenario_scores.csv`,
+`stage_scores.csv`, `absolute_metrics.csv`, `paired_effects.csv`,
+`paired_questions.csv`, `selection_outcomes.csv`, `retrieval_audit.csv`,
+`costs.json` and `summary.json`. Use the compact export described in the
+[S6 run guide](DOCTRINE_FOLLOWUP_RUN.md) for question-level scores across
+training, validation and test, selection metadata, consultation receipts and
+resource records without raw answers or judge responses.
+
+Consultation audits distinguish successful full-page reads, distinct pages,
+compliant or rejected submissions, and selection of a changed or initial skill.
+Repeated reads during a correction are not independent substantive revisions.
+The self-reported explanation is not independent evidence of doctrinal
+correctness. Read frequency and skill length alone cannot establish effective
+integration. A diagnostic sample of matched answers can illustrate changes and
+failure modes, but is not a representative estimate of their frequencies.
 
 ## 5. Skill evolution and human interpretation
 

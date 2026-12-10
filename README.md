@@ -2,12 +2,14 @@
 
 **Military Agent Refinement Through Iterative Assessment and Learning**
 
-MARTIAL studies whether reusable procedural skills improve large language model
-(LLM) performance in military command and staff decision support. An optimizer
-agent constructs and revises a text skill using benchmark feedback, with or
-without access to a fixed public doctrine excerpt. Doctrine consultation during
-refinement can be autonomous or mandatory. Selected skills are evaluated on
-unseen scenarios and transferred to other target models.
+MARTIAL investigates how military doctrine can be incorporated into reusable
+procedural skills for large language models (LLMs) supporting military command
+and staff decision-making. An optimizer agent constructs skills from a task
+description, with or without doctrine, and subsequently revises them using
+benchmark feedback. The experimental design distinguishes doctrine-informed skill
+construction, direct provision of doctrine, and autonomous or mandatory doctrine
+consultation during refinement. Selected skills are evaluated on unseen scenarios
+and transferred to other target models.
 
 The study directly reuses the task data, prompt construction and pointwise
 judging components of [HEERBench](https://github.com/GianMan89/HEERBench).
@@ -61,9 +63,11 @@ S2/S4 or modifying `runs/ml4d`.
 .\.venv\Scripts\python.exe -m martial.doctrine_followup run --study runs/doctrine_required_all --key-root . --concurrency 5
 ```
 
-Repeat the S6 `run` command to resume. Keep `runs/ml4d` available for
-comparison and export. See the [S6 run guide](docs/DOCTRINE_FOLLOWUP_RUN.md) for
-progress inspection, reporting and export.
+Repeat the S6 `run` command to resume; add `--retry-failed` to retry eligible
+failed records without resetting the saved judgement-attempt limit. Keep
+`runs/ml4d` available for comparison and export. See the
+[S6 run guide](docs/DOCTRINE_FOLLOWUP_RUN.md) for progress inspection, reporting
+and the offline export commands.
 
 ## Experimental conditions
 
@@ -83,9 +87,14 @@ reference. The experiment supplies only the declared excerpt. S5 tests direct
 access to that information at inference time; it is not a retrieval-augmented
 system or a full-manual condition.
 
-S4 and S6 distinguish autonomous from mandatory doctrine consultation during
-optimization. Both start from the same S2 skills and use the same scenario
-split, model configurations and optimization budgets.
+The doctrine-related comparisons distinguish the contribution of the excerpt
+to initial skill construction (S2–S1), feedback-driven refinement of those skills
+(S4–S2 and S6–S2), direct excerpt provision (S5–S0), and mandatory versus
+autonomous consultation during refinement (S6–S4). S4 and S6 start from the same
+S2 skills and use the same scenario split, model configurations and optimization
+budgets. Consultation counts do not establish correct doctrinal application or
+isolate the effect of information volume. See [Analysis](docs/ANALYSIS.md) for
+the interpretation of these comparisons.
 
 Initial construction permits at most two corrections using automatic length and
 output-validity feedback. These corrections receive no benchmark examples or
@@ -100,8 +109,8 @@ request evaluation and stop.
 The full study permits ten training evaluations per session, including the seed.
 At termination, the coordinator evaluates the latest written revision if it has
 not yet been evaluated and the existing evaluation budget permits it.
-Validation begins after all sessions finish. It selects among evaluated candidates;
-validation and test feedback do not return to the optimizer. Three consecutive
+Within each study, validation begins after all its sessions finish. It selects
+among evaluated candidates; validation and test feedback do not return to the optimizer. Three consecutive
 invalid optimizer actions stop that session with its valid candidate history
 preserved. An action following a token-limited response uses a fixed recovery
 output budget within the original action allowance.
@@ -159,13 +168,18 @@ interaction, textual skill evolution, and matched comparisons of autonomous
 and mandatory doctrine consultation. Doctrine consultation records are retained
 for inspection.
 
-Every saved skill revision is retained, including unevaluated drafts. The review
-packet contains complete texts, blank ratings for readability and military
-content, and a separate index linking texts to conditions and iterations.
+Every saved skill revision is retained, including unevaluated drafts. The
+S0–S5 review packet contains complete texts, blank ratings for readability and
+military content, and a separate index linking texts to conditions and iterations.
+The S6 quantitative export and diagnostic review are separate offline exports,
+as described in the [S6 run guide](docs/DOCTRINE_FOLLOWUP_RUN.md). The
+[skills directory](skills/README.md) contains the frozen initial and
+validation-selected artifacts for S1–S4 and S6.
 Automatic text counts do not establish human comprehensibility or useful
-information density. `reports/skill_checks.csv` links proposed and effective
-texts; `reports/skill_recovery_summary.json` reports corrections and shortening
-by model and condition.
+information density. For S0–S5, `reports/skill_checks.csv` links proposed and
+effective texts; `reports/skill_recovery_summary.json` reports corrections and
+shortening by model and condition. For S6, the proposal and selection records
+retain the corresponding metadata.
 
 ## Documentation
 

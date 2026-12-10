@@ -4,8 +4,11 @@ MARTIAL 0.3.2 investigates doctrine-informed procedural skills for military
 command and staff decision support. It uses the C1–C10 subset of
 [HEERBench](https://github.com/GianMan89/HEERBench), independent task execution
 (E1), and the benchmark's pointwise judging and deterministic scoring functions.
-The six conditions vary skill construction and supplied doctrine; they do not
-change the question, scenario packet or reference criteria.
+The seven conditions vary skill construction, supplied doctrine and consultation
+policy; they do not change the question, scenario packet or reference criteria.
+The core runner executes S0–S5; S6 uses a separate study with the same frozen
+inputs and the corresponding saved S2 seeds. See the [S6 protocol](DOCTRINE_FOLLOWUP.md)
+for the additional consultation rule and experimental provenance.
 
 ## Tasks and scenario split
 
@@ -36,16 +39,20 @@ exposed through optimizer tools.
 | S1 | Unoptimized construction from the common task description | None | S0 plus the skill |
 | S2 | Unoptimized construction from task description and fixed doctrine | None | S0 plus the skill |
 | S3 | Exact corresponding S1 skill | Training-feedback optimization | S0 plus the selected skill |
-| S4 | Exact corresponding S2 skill | Training-feedback optimization with doctrine tools | S0 plus the selected skill |
+| S4 | Exact corresponding S2 skill | Training-feedback optimization with autonomous doctrine consultation | S0 plus the selected skill |
 | S5 | No generated skill | None | S0 plus the complete fixed doctrine excerpt |
+| S6 | Exact corresponding S2 skill | Training-feedback optimization with mandatory doctrine consultation before each submitted revision | S0 plus the selected skill |
 
 S0 and S5 have no optimizer-model dimension. S1/S3 share the same saved initial
-text, as do S2/S4. If validation retains the seed, that result is kept. A selected
-skill identical to its seed may reuse the matching seed's test answers, with
-explicit `reused_from` links; those records are not independent observations.
+text, as do S2/S4/S6. If validation retains the seed, that result is kept. In the
+S0–S5 study, a selected skill identical to its seed may reuse the matching seed's
+test answers, with explicit `reused_from` links; those records are not independent
+observations. S6 generates fresh test answers even when the initial skill is
+selected. Differences between identical skill texts can therefore reflect
+stochastic generation or judging variability rather than skill changes.
 
 Initial construction and its bounded corrections receive no benchmark examples
-or evaluation feedback. S3/S4
+or evaluation feedback. S3/S4/S6
 can inspect training questions, source material, reference criteria and training
 feedback through bounded tools. They edit one reusable skill for all three
 analytical categories. No expert-authored skill is required.
@@ -58,10 +65,12 @@ The common source is **JP 5-0: Joint Planning, 1 December 2020**, printed pages
 initiation, mission analysis and the transition to course-of-action development.
 Its edition and extent are fixed before experiments.
 
-S2 receives the entire excerpt during initial construction. S4 starts from that
-S2 skill and can search/read only the same excerpt during optimization. S5 supplies
-the complete excerpt directly to every target request. S1/S3 do not receive this
-external source, although their models may possess related pretrained knowledge.
+S2 receives the entire excerpt during initial construction. S4 and S6 start
+from that S2 skill and can search/read only the same excerpt during optimization.
+Consultation is autonomous in S4 and mandatory before each submitted revision in
+S6. S5 supplies the complete excerpt directly to every target request. S1/S3 do
+not receive this external source, although their models may possess related
+pretrained knowledge.
 
 `data/doctrine/pages.json` is the source used at runtime. The complete source PDF
 is included for inspection but its other pages are not agent-accessible. The
@@ -77,9 +86,10 @@ validation target.** All three models are final-test targets. Exact API IDs,
 provider routes, output budgets and dated fallback prices are recorded in
 `configs/models.yaml` and copied into every study.
 
-The main study has 18 optimization sessions: three models × three repetitions
-× S3/S4. Each permits at most ten complete training evaluations, **including the
-seed**, and 60 agent turns. Every training evaluation uses all 199 training
+The combined design has 27 optimization sessions: three models × three repetitions
+× S3/S4/S6. There are 18 sessions in the S0–S5 study and nine in the S6 study.
+Each permits at most ten complete training evaluations, **including the seed**,
+and 60 agent turns. Every training evaluation uses all 199 training
 questions. The maximum skill length is 1,200 whitespace-separated words. The
 initial construction and optimization prompts recommend a length of approximately
 two thirds to three quarters of that ceiling (800–900 words under the supplied
@@ -91,10 +101,15 @@ earlier.
 
 The optimizer chooses JSON tool actions to inspect training material, read its
 current skill or feedback, measure a proposed skill, write a revision, evaluate
-it, or stop. S4 can also
-search and read the allowed doctrine pages. The coordinator enforces scope and
-budgets. The action envelope may be surrounded by prose or Markdown fences,
-but multiple or malformed JSON objects are rejected. Each observation includes
+it, or stop. S4 and S6 can also search and read the allowed doctrine pages.
+The coordinator enforces scope and budgets. In S6, every submitted skill
+revision, including a length correction, requires a fresh complete-page read
+and an explanation of the relationship between the cited passage and the
+revision. Reads and rejected submissions consume the same action budget as
+other actions. The coordinator checks consultation compliance, not semantic
+relevance or doctrinal correctness. See the [S6 protocol](DOCTRINE_FOLLOWUP.md)
+for receipt handling and rejection rules. The action envelope may be
+surrounded by prose or Markdown fences, but multiple or malformed JSON objects are rejected. Each observation includes
 remaining action and evaluation budgets. At agent termination or the action cap,
 the coordinator evaluates an outstanding active revision if evaluation capacity
 remains; this consumes one of the existing training evaluations, not a new
@@ -171,8 +186,11 @@ effective skill, counts, removed fraction, boundary choice and completion state.
 All subsequent evaluation and optimization use the effective skill. Report
 correction and truncation frequency by model and condition, including selected
 skills, using `reports/skill_checks.csv` and
-`reports/skill_recovery_summary.json`. Truncation can remove later instructions
-and affect verbose outputs differently; this intervention is part of the declared method.
+`reports/skill_recovery_summary.json` for S0–S5 and the saved proposal and
+selection records for S6. The S6 fallback can only normalize a proposal that
+satisfied the doctrine consultation requirement. Truncation can remove later
+instructions and affect verbose outputs differently; this intervention is part
+of the declared method.
 
 Successful legacy studies retain their saved method. `recover-pilot` creates a
 separate recovery study only from a test-disabled pilot that has not begun
@@ -197,8 +215,9 @@ evaluations. Negative criteria remain available in feedback and reports but do
 not receive a new arbitrary penalty. Scientific results report observed quality
 and scoring coverage separately; the utility is not an observed success rate.
 
-After **all** planned sessions finish, every evaluated candidate, including the
-seed, is evaluated on the 99 validation questions using the common target.
+After **all** planned sessions within the respective study finish, every
+evaluated candidate, including the seed, is evaluated on the 99 validation
+questions using the common target.
 Select the highest validation utility; break ties by fewer skill words and then
 earlier candidate order. Save the selected text before testing. The validation
 results never return to the optimizer for further editing.
@@ -229,12 +248,16 @@ of the three target models. S0 and S5 each use three repetitions per target.
 | S0 | 9 |
 | S1, S2, S3, S4 | 27 each |
 | S5 | 9 |
-| **Total** | **126** |
+| S0–S5 subtotal | 126 |
+| S6 | 27 |
+| **Total** | **153** |
 
-This gives 23,940 planned answer records. At the full optimization cap, training
-and validation add 35,820 and 17,820 target answers, respectively: 77,580 total
-before early stopping and answer reuse. Judge and optimizer calls are additional.
-These are workload ceilings, not empirical observations or spending guarantees.
+The S0–S5 study has 23,940 planned test answer records and S6 adds 5,130,
+for 29,070 combined. At the full optimization cap, training and validation add
+53,730 and 26,730 target answers, respectively. The combined ceiling is 109,530
+answer records (77,580 for S0–S5 and 31,950 for S6) before early stopping and
+answer reuse. Judge and optimizer calls are additional. These are workload
+ceilings, not empirical observations or spending guarantees.
 
 ## Judging
 
@@ -290,13 +313,20 @@ within scenarios before scenario-bootstrap intervals. Report achieved coverage.
 There are only four test scenarios; questions and repetitions do not create extra
 independent scenarios. See [ANALYSIS.md](ANALYSIS.md) for definitions.
 
-The interaction `(S4 − S2) − (S3 − S1)` tests whether the doctrine-informed
-condition changes the incremental benefit of the complete optimization procedure.
+The comparison S2−S1 examines doctrine-informed initial construction, S5−S0
+examines direct provision of the excerpt, and S4−S2 and S6−S2 examine refinement
+of the corresponding doctrine-informed seed. S6−S4 compares the two consultation
+policies with identical initial skills. The interaction `(S4 − S2) − (S3 − S1)`
+tests whether the doctrine-informed condition changes the incremental benefit of
+the complete optimization procedure.
 S4−S3 compares complete conditions, including their different initial skills;
 it does not isolate doctrine-tool access during optimization alone. S4−S5 compares
 a selected skill with direct source access, with different input lengths and
 construction costs. The design does not separately identify the effects of
 skill representation, additional compute and autonomous action choice.
+S6−S4 changes the consultation requirement and its associated use of the action
+budget, not just the amount of doctrine received. Counts of consultations are
+process evidence rather than measurements of correct doctrinal integration.
 
 ## Inspectability and interpretation
 

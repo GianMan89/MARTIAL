@@ -1,39 +1,28 @@
 # Run S6 with all three optimizers
 
-This revised update runs **S6 only**, using DeepSeek V4 Flash, Qwen 3.5 9B and
+The S6 runner executes **S6 only**, using DeepSeek V4 Flash, Qwen 3.5 9B and
 Gemma 4 31B as optimizers, with three repetitions each. It reuses the exact nine
-original S2 skills and the existing S2/S4 test results. S2 and S4 are not rerun.
+saved S2 skills and the existing S2/S4 test results. S2 and S4 are not rerun.
 DeepSeek remains the common training and validation target. All three models
-remain final-test targets. The doctrine requirement and other settings are
-unchanged from the preceding S6 package.
+are final-test targets. See the [S6 protocol](DOCTRINE_FOLLOWUP.md) for the
+mandatory consultation requirement and shared experimental settings.
 
-This is follow-up version 1.1 for MARTIAL 0.3.2, based on repository commit
-`8df10632963078657a3da2317cdbc7b7080b9776`. It installs over either the original
-repository or the previous S6 update. Use a new study directory for this plan.
-Previously prepared DeepSeek-only S6 runs are not silently expanded.
+## 1. Prerequisites
 
-## 1. Install
-
-Extract this revised ZIP into `Downloads\MARTIAL_doctrine_followup_update`.
-From your existing MARTIAL repository root in PowerShell, run
-
-```powershell
-py "$env:USERPROFILE\Downloads\MARTIAL_doctrine_followup_update\install_update.py" --repo . --apply
-.\.venv\Scripts\python.exe -m pip install -e .
-```
-
-The installer checks all files before writing and backs up replaced files under
-`runs/update_backups`. It accepts the original code and the previous update,
-and refuses conflicting local edits. Existing runs and credentials are preserved.
-No new dependency or API key is needed. These commands use your existing `.venv`.
+S6 is included in the repository; no separate update installer is required.
+Follow the [repository quick start](../README.md#quick-start) for the Python
+environment, installation and API key setup. Run the commands below from the
+repository root in PowerShell. If you have already installed MARTIAL in editable
+mode, use the existing environment. The S0–S5 study must be available locally.
 
 ## 2. Prepare the new S6 study
 
-Replace `runs/ml4d_main` with the directory of the completed original study.
-It must contain its saved inputs, artifacts, sessions, selections and test results.
+Use a separate S6 study directory and specify the completed S0–S5 study as the
+source. It must contain its saved inputs, artifacts, sessions, selections and
+test results. The examples use `runs/ml4d`; change the path if necessary.
 
 ```powershell
-.\.venv\Scripts\python.exe -m martial.doctrine_followup prepare --study runs/doctrine_required_all --from-study runs/ml4d_main
+.\.venv\Scripts\python.exe -m martial.doctrine_followup prepare --study runs/doctrine_required_all --from-study runs/ml4d
 ```
 
 Preparation makes no model calls. It imports each optimizer's three original S2
@@ -46,7 +35,7 @@ original study available until the result export is complete.
 
 ```powershell
 .\.venv\Scripts\python.exe -m martial.doctrine_followup run --study runs/doctrine_required_all --dry-run --key-root .
-.\.venv\Scripts\python.exe -m martial.doctrine_followup run --study runs/doctrine_required_all --key-root . --concurrency 10
+.\.venv\Scripts\python.exe -m martial.doctrine_followup run --study runs/doctrine_required_all --key-root . --concurrency 5
 ```
 
 The dry run checks frozen inputs, credential presence and planned workload.
@@ -54,24 +43,63 @@ The dry run checks frozen inputs, credential presence and planned workload.
 refinement sessions before validation, then selects one skill per session and
 evaluates the nine selected skills on all three target models.
 
-To resume after an interruption, repeat the same run command. Saved progress and
-judge-attempt allowances are retained. Run only one process per study directory.
-You can inspect progress with
+To resume after an interruption, repeat the same run command. If eligible
+failed records remain, add `--retry-failed`; exhausted judgement-attempt limits
+are retained. The concurrency argument can be adjusted on resumption. Run only
+one process per study directory, and do not prepare an already-running study
+again. Inspect progress with
 
 ```powershell
 .\.venv\Scripts\python.exe -m martial.doctrine_followup status --study runs/doctrine_required_all
 ```
 
-## 4. Export and send the results
+## 4. Report and export results
+
+After testing, the following command regenerates the S6 reports from the saved
+study and its historical S2/S4 results, without model calls.
 
 ```powershell
-.\.venv\Scripts\python.exe -m martial.doctrine_followup export --study runs/doctrine_required_all --out exports/MARTIAL_S6_all_optimizers_results.zip
+.\.venv\Scripts\python.exe -m martial.doctrine_followup report --study runs/doctrine_required_all --baseline-study runs/ml4d
 ```
 
-Upload that ZIP in this conversation. It contains the S6 results, matched
-historical S2/S4 comparisons, exact skills, revision histories, doctrine-read
-records, judgements, coverage and resource summaries. Credential files and raw
-API journals are excluded. Partial runs can also be exported for diagnosis.
+For complete quantitative evaluation without the large answer and judge texts,
+use the compact export. It contains question-level scores, paired comparisons,
+selection and consultation metadata, and resource accounting.
+
+```powershell
+.\.venv\Scripts\python.exe export_martial_s6_compact.py --study runs/doctrine_required_all --baseline-study runs/ml4d --out exports/MARTIAL_S6_compact_results.zip
+```
+
+The separate diagnostic export samples 300 matched cases across the 27 test
+configurations and includes available saved answers and judgements from S0–S6,
+with the corresponding references and scenario documents. It is intended for
+qualitative review, not representative frequency estimates.
+
+```powershell
+.\.venv\Scripts\python.exe export_martial_s6.py review --study runs/doctrine_required_all --baseline-study runs/ml4d --cases 300 --out exports/MARTIAL_S6_targeted_review.zip
+```
+
+The selected-skill export reproduces the nine frozen S6 texts and merges their
+records into the existing publication manifest. It requires the 36 original
+published S1–S4 records and checks their text hashes. Existing skill files are
+not modified. See [skills/README.md](../skills/README.md) for the artifact
+inventory and public-release limitations.
+
+```powershell
+.\.venv\Scripts\python.exe export_martial_s6.py skills --study runs/doctrine_required_all --baseline-study runs/ml4d --out exports/MARTIAL_S6_publication_skills.zip
+```
+
+All three offline export commands require new output ZIP filenames. The compact
+and diagnostic archives are for analysis; review data and permissions before
+sharing them. For a complete archival export including saved answers,
+judgements, skills and revision histories, use:
+
+```powershell
+.\.venv\Scripts\python.exe -m martial.doctrine_followup export --study runs/doctrine_required_all --baseline-study runs/ml4d --out exports/MARTIAL_S6_all_optimizers_results.zip
+```
+
+Credential files and raw API journals are excluded from the archival export.
+Partial runs can also be exported for diagnosis with the archival command.
 
 Reports are written under `runs/doctrine_required_all/reports/followup`. A report
 can be marked partial when some answers remain unscorable or unresolved even
